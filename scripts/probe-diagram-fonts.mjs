@@ -50,6 +50,18 @@ try {
   }
   const matches = version === baseline.browserVersion && browserDigest === baseline.browserDigest && fonts.every(font => font.matches);
   console.log(JSON.stringify({ version, executable, browserDigest, expectedBrowserVersion: baseline.browserVersion, expectedBrowserDigest: baseline.browserDigest, fonts, matches }, null, 2));
+  if (process.env.GITHUB_ACTIONS === "true") {
+    const summary = {
+      version, browserDigest, matches,
+      fonts: fonts.map(({ expected, actual, matches }) => ({
+        weight: expected.weight, matches,
+        selected: actual.map(({ postScriptName, glyphCount, isCustomFont, fileDigest }) =>
+          ({ postScriptName, glyphCount, isCustomFont, fileDigest })),
+      })),
+    };
+    const message = JSON.stringify(summary).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+    console.log(`::notice file=scripts/probe-diagram-fonts.mjs,line=1,title=Diagram rendering inputs::${message}`);
+  }
   // A mismatch is a diagnostic result. Only a probe execution error should fail preview CI.
 } finally {
   await server.close();
