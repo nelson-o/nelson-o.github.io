@@ -114,6 +114,10 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/install-playwright-ci.sh
 
+      - name: Compare hosted diagram rendering inputs (issue 266)
+        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-preview-font-probe' && github.event.pull_request.head.repo.full_name == github.repository
+        run: node scripts/probe-diagram-fonts.mjs
+
       - name: Run E2E tests (preview)
         run: bun run test:e2e:preview -- --project=chromium
 
