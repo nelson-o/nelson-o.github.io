@@ -115,14 +115,14 @@ jobs:
         run: bash scripts/install-playwright-ci.sh
 
       - name: Compare hosted diagram rendering inputs (issue 266)
-        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-preview-font-probe' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
         run: node scripts/probe-diagram-fonts.mjs
 
       - name: Run E2E tests (preview)
         run: bun run test:e2e:preview -- --project=chromium
 
-      - name: Capture ordinary and candidate PDFs for draft 283
-        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-preview-font-probe' && github.event.pull_request.head.repo.full_name == github.repository
+      - name: Capture ordinary and candidate PDFs for the five-chart matrix
+        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         env:
           PRINT_EVIDENCE: ${{ runner.temp }}/diagram-print
@@ -130,7 +130,7 @@ jobs:
         run: node scripts/probe-diagram-print.mjs
 
       - name: Save diagnostic PDFs and export inventories
-        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-preview-font-probe' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -147,7 +147,7 @@ jobs:
           retention-days: 14
 
   diagram-print-comparison:
-    if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-preview-font-probe' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
     needs: e2e-preview
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -167,6 +167,7 @@ jobs:
           cat diagram-print/report.json >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=Served export identity::$(jq -c . diagram-print/report.json)"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: diagram-print-comparison
           path: |
