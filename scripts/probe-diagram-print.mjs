@@ -40,6 +40,21 @@ report.entries = await generateDigest(env, (entries, digest) => {
   }
   artifact = JSON.stringify({artifacts});
 });
+// Verify all ten generated SVGs in the browser's actual navigation response.
+function verifyInlineCharts(html) {
+  const figures = [...html.matchAll(/<figure[^>]* data-static-chart="([a-f0-9]+)"[^>]*>([\s\S]*?)<\/figure>/g)];
+  const {artifacts} = JSON.parse(artifact);
+  if (figures.length !== Object.keys(artifacts).length) throw Error("Incomplete inline chart manifest");
+  for (const [, key, figure] of figures) {
+    for (const mode of ["light", "dark"]) {
+      const start = figure.indexOf('data-diagram-mode="'+mode+'"><svg');
+      const prefix = figure.slice(start).match(/<svg id="(static-[^"]+?-(?:light|dark)-)pre-/)?.[1];
+      if (start < 0 || !prefix || !figure.slice(start).startsWith('data-diagram-mode="'+mode+'">'+artifacts[key][mode].svg.replaceAll("INSTANCE-",prefix))) {
+        throw Error("Inline SVG differs from the generated artifact: "+key+" "+mode);
+      }
+    }
+  }
+}
 report.manifest = hash(artifact);
 // Actions checkout can materialize a source archive in a container without Git.
 const excluded = new Set([".git", ".next", "node_modules", "out", "test-results", "playwright-report"]);
@@ -86,6 +101,7 @@ for (const [kind,dir,port] of [["ordinary",path.resolve("out"),4741],["candidate
           const name = theme+"-"+kind+"-"+readiness;
           await page.pdf({path:path.join(evidence,name+".pdf"),format:"A4",printBackground:true,margin:{top:"12mm",bottom:"12mm",left:"12mm",right:"12mm"}});
           const body = await response.body();
+          if (kind === "candidate") verifyInlineCharts(body.toString("utf8"));
           const scrollY = await page.evaluate(()=>window.printOrigin);
           if(hash(body)!==routeHash || scrollY!==0 || body.includes('data-static-chart')!==(kind==="candidate")) throw Error("Unexpected served export or print origin");
           const charts = await page.evaluate(()=>window.printCharts);
