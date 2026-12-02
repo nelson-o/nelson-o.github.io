@@ -1,0 +1,28 @@
+---
+title: "Keep the judge outside the rewrite"
+date: 2026-12-02
+summary: "Give the migration team a stable behavioral reference, a replay boundary and one known-bad output that the comparator must reject."
+published: false
+translationKey: 261202-independent-rewrite-oracle
+tags: [agents, delivery, code-review]
+---
+
+Who can change the rule that declares a rewrite equivalent? If the same patch can change the implementation, the expected output and the comparison, a green run leaves the reviewer with three things to audit. Give the comparator its own revision and reviewer before an agent starts porting tests.
+
+## Read the two denominators
+
+In its November 25 account of migrating the Messages API from Python to Rust, Anthropic reports finding more than 100 weakened assertions in the ported tests. In April, roughly 98% of tests passed, while only about a quarter of the production inputs compared matched. Those percentages describe different populations. Each test contributes one case. A common serialization difference can affect thousands of requests. Neither statistic tells you how many of the production differences came from a weakened assertion. [Anthropic’s migration report](https://www.anthropic.com/research/migrating-api-to-rust)
+
+A second model call would have introduced another source of variation. Anthropic called the model once and replayed its output to the Rust path. That gave both response processors the same token stream. It also mattered that a comparison could never charge the customer twice. A replay design needs an explicit boundary for side effects as well as a place to capture inputs.
+
+## Give the comparator a fault it must notice
+
+Consider a synthetic order export. A cancelled order must have a row with quantity zero. A completed order must have a row with its actual quantity. Feed both implementations the same two orders. Let only the primary write the file. Give the candidate an in-memory sink, and compare rows by stable order ID.
+
+Now remove the cancelled row from the candidate output. The total quantity still matches. A comparator that checks only totals will approve the bad file. An independently reviewed assertion that both IDs occur exactly once will reject it and name the missing ID. Run that negative control when the comparator changes. Also permute the rows as a positive control if ordering is explicitly outside the contract. Otherwise an overstrict comparator can flood the review queue with harmless differences.
+
+## Decide who may change the reference
+
+Pin the old implementation, fixture and comparator revisions in the migration result. Count how many inputs reached each checkpoint, how many were excluded and why. If the old system itself changes, rerun both sides against the new reference. A deliberate behavior change needs a separate decision from the consumer who depends on it.
+
+For a planning review, ask for one page showing the replay boundary, who owns the comparator, the negative control that failed as expected, and the side effect that can happen only once. That evidence gives the release owner a concrete reason to trust the next green run.
