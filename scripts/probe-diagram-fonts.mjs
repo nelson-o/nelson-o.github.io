@@ -1,6 +1,7 @@
 import { chromium } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { readFile, readlink } from "node:fs/promises";
 
 const baseline = {
@@ -16,7 +17,14 @@ async function digest(file) {
   return createHash("sha256").update(await readFile(file)).digest("hex");
 }
 
-const server = await chromium.launchServer();
+const fixture = new URL("./fixtures/noto-sans/", import.meta.url);
+for (const font of baseline.fonts) {
+  if (await digest(new URL(font.name + ".ttf", fixture)) !== font.digest) {
+    throw new Error("Native font fixture failed integrity check: " + font.name);
+  }
+}
+const env = { ...process.env, FONTCONFIG_FILE: fileURLToPath(new URL("fonts.conf", fixture)) };
+const server = await chromium.launchServer({ env });
 try {
   const browser = await chromium.connect(server.wsEndpoint());
   const executable = await readlink(`/proc/${server.process().pid}/exe`);
@@ -38,7 +46,7 @@ try {
     const { fonts: selected } = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
     const actual = [];
     for (const font of selected) {
-      const candidates = execFileSync("fc-list", ["-f", "%{postscriptname}\t%{file}\n"], { encoding: "utf8" })
+      const candidates = execFileSync("fc-list", ["-f", "%{postscriptname}\t%{file}\n"], { encoding: "utf8", env })
         .trimEnd().split("\n").map(line => line.split("\t")).filter(([name]) => name === font.postScriptName);
       const files = [...new Set(candidates.map(([, file]) => file))];
       const fileDigest = files.length === 1 ? await digest(files[0]) : null;
