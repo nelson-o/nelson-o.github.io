@@ -70,6 +70,14 @@ try {
     const message = JSON.stringify(summary).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
     console.log(`::notice file=scripts/probe-diagram-fonts.mjs,line=1,title=Diagram rendering inputs::${message}`);
   }
+  if (matches) {
+    const { generateDigest } = await import("./probe-diagram-generation.mjs");
+    const first = await generateDigest(env);
+    const second = await generateDigest(env);
+    const expected = "35e26001dd3f33782b5afffce2db1641757fb2831f78eb8234c22fe79d7177f4";
+    const result = JSON.stringify({ first, second, expected, matches: first === expected && second === expected });
+    console.log(`::notice title=Diagram generation::${result}`);
+  }
   // A mismatch is a diagnostic result. Only a probe execution error should fail preview CI.
 } finally {
   await server.close();
