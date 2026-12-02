@@ -1,0 +1,25 @@
+--- a/lib/mdx/render.tsx
++++ b/lib/mdx/render.tsx
+@@ -0,0 +1,3 @@
++import manifest from "./chart-probe.json";
++import {createHash} from "node:crypto";
++import styles from "@/components/ui/mermaid-block.module.css";
+@@ -24,0 +28 @@
++  const scope = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
+@@ -28 +32,8 @@
+-    return <MermaidBlock chart={String(child.props.children ?? "").trim()} />;
++    const chart = String(child.props.children ?? "").trim();
++    const key = createHash("sha256").update(chart).digest("hex");
++    const entry = locale === "en" ? manifest.artifacts[key as keyof typeof manifest.artifacts] : undefined;
++    if (!entry) return <MermaidBlock chart={chart}/>;
++    return <figure className={styles.root} data-mermaid-chart="true" data-static-chart>
++      <div className={styles.viewport} tabIndex={0}><div className={styles.diagram} dangerouslySetInnerHTML={{__html:entry.svg.replaceAll("INSTANCE-", "sg-"+scope+"-")}} /></div>
++      <details className={styles.source}><summary>Diagram source</summary><pre><code>{chart}</code></pre></details>
++    </figure>;
+--- a/components/ui/mermaid-block.module.css
++++ b/components/ui/mermaid-block.module.css
+@@ -50,0 +51,4 @@
++
++@media print {
++  [data-static-chart] > .source { display: none; }
++}

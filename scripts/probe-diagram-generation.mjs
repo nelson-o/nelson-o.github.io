@@ -25,7 +25,7 @@ for (const f of fs.readdirSync(path.join(root, 'public/vendor/fontawesome/webfon
 assets.set('/vendor/fontawesome/css/all.min.css', Buffer.from(fa));
 assets.set('/renderer.js', read('node_modules/mermaid/dist/mermaid.min.js'));
 const html = '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>' + globals + ':root{--font-sans:"Noto Sans",sans-serif}</style><link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css"></head><body><main data-section="ideas"></main></body></html>';
-export async function generateDigest(env) {
+export async function generateDigest(env, capture) {
     const b = await chromium.launch({ env });
     try {
         const entries = [];
@@ -77,7 +77,9 @@ export async function generateDigest(env) {
                 throw Error('Unexpected requests ' + blocked);
             await p.close();
         }
-        return hash(JSON.stringify(entries));
+        const digest = hash(JSON.stringify(entries));
+        capture?.(entries, digest);
+        return digest;
     }
     finally {
         await b.close();
