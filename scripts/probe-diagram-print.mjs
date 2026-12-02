@@ -6,13 +6,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { generateDigest } from "./probe-diagram-generation.mjs";
 
-const root = process.cwd();
+process.on("uncaughtException", error => {
+  console.error("::error title=Candidate PDF capture::" + String(error.stack || error).replaceAll("%","%25").replaceAll("\n","%0A").slice(0,3500));
+  process.exit(1);
+});
 const evidence = process.env.PRINT_EVIDENCE;
 const scratch = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || "/tmp", "diagram-export-"));
 const env = { ...process.env, FONTCONFIG_FILE: path.resolve("scripts/fixtures/noto-sans/fonts.conf") };
 const hash = data => createHash("sha256").update(data).digest("hex");
 const route = "/en/ideas/agent-loops/";
-const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+const head = process.env.GITHUB_SHA || execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const report = { head, pullRequestHead: process.env.PR_HEAD, route, viewport: [390,844], exports: {}, prints: {} };
 fs.mkdirSync(evidence, { recursive: true });
 
@@ -34,10 +37,24 @@ report.entries = await generateDigest(env, (entries, digest) => {
   artifact = JSON.stringify({artifacts:{[sourceKey]:{svg:scoped}}});
 });
 report.manifest = hash(artifact);
-execFileSync("git",["checkout-index","--all","--prefix="+scratch+"/"]);
+// Actions checkout can materialize a source archive in a container without Git.
+const excluded = new Set([".git", ".next", "node_modules", "out", "test-results", "playwright-report"]);
+for (const name of fs.readdirSync(".")) {
+  if (!excluded.has(name)) fs.cpSync(name, path.join(scratch,name), {recursive:true});
+}
 fs.symlinkSync(path.resolve("node_modules"),path.join(scratch,"node_modules"),"dir");
 fs.writeFileSync(path.join(scratch,"lib/mdx/chart-probe.json"),artifact);
-execFileSync("git",["apply","--unidiff-zero","--no-index",path.resolve("scripts/fixtures/diagram-print/first-chart.patch")],{cwd:scratch});
+for (const file of ["lib/mdx/render.tsx", "components/ui/mermaid-block.module.css"]) {
+  const target = path.join(scratch,file);
+  const { original, edits } = JSON.parse(fs.readFileSync("scripts/fixtures/diagram-print/edits.json"))[file];
+  let source = fs.readFileSync(target,"utf8");
+  if (hash(source) !== original) throw Error("Unexpected candidate input: " + file);
+  for (const [before, after] of edits) {
+    if (source.split(before).length !== 2) throw Error("Ambiguous candidate edit: " + file);
+    source = source.replace(before, () => after);
+  }
+  fs.writeFileSync(target,source);
+}
 execFileSync("bun",["run","build"],{cwd:scratch,stdio:"inherit"});
 for (const [kind,dir,port] of [["ordinary",path.resolve("out"),4741],["candidate",path.join(scratch,"out"),4742]]) {
   const files = inventory(dir);
@@ -68,4 +85,4 @@ for (const [kind,dir,port] of [["ordinary",path.resolve("out"),4741],["candidate
   } finally {server.kill();}
 }
 fs.writeFileSync(path.join(evidence,"report.json"),JSON.stringify(report,null,2));
-console.log(JSON.stringify(report));
+console.log("::notice title=Captured PDF provenance::" + JSON.stringify(report));
