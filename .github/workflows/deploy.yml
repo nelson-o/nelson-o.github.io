@@ -114,8 +114,29 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/install-playwright-ci.sh
 
+      - name: Compare hosted diagram rendering inputs (issue 266)
+        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-preview-font-probe' && github.event.pull_request.head.repo.full_name == github.repository
+        run: node scripts/probe-diagram-fonts.mjs
+
       - name: Run E2E tests (preview)
         run: bun run test:e2e:preview -- --project=chromium
+
+      - name: Capture ordinary and candidate PDFs for draft 283
+        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-preview-font-probe' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          PRINT_EVIDENCE: ${{ runner.temp }}/diagram-print
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/probe-diagram-print.mjs
+
+      - name: Save diagnostic PDFs and export inventories
+        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-preview-font-probe' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagram-print
+          path: ${{ runner.temp }}/diagram-print
+          retention-days: 2
 
       - name: Upload Playwright report
         if: failure()
@@ -124,6 +145,34 @@ jobs:
           name: playwright-report-preview
           path: e2e/playwright-report/
           retention-days: 14
+
+  diagram-print-comparison:
+    if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-preview-font-probe' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: e2e-preview
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: diagram-print
+          path: diagram-print
+      - name: Compare hosted PDFs at 144 dpi
+        run: |
+          if ! command -v pdftoppm >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+          pdftoppm -v
+          python3 scripts/fixtures/diagram-print/compare.py diagram-print
+          cat diagram-print/report.json >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Served export identity::$(jq -c . diagram-print/report.json)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diagram-print-comparison
+          path: |
+            diagram-print/*.png
+            diagram-print/*.json
+          retention-days: 7
 
   privacy-verification:
     runs-on: ubuntu-latest

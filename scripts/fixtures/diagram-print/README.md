@@ -1,0 +1,5 @@
+# Draft 283 print control
+
+The historical control is page 3 of the saved ready Chromium 147 English Agent Loops PDF from the December 1 source-generator experiment. The complete PDF SHA-256 was 680c1c13ca230521e40cbf149f983f1f8dc7b7e769861d545a72b0bb4a6a65cb. Only the chart page is stored here. Its SHA-256 is 532fc06d56117403816d0afeec7416a2752618c33434b4d22d59b58be46da14a. The comparison rasterizes all four PDFs with one Poppler installation and extracts the ordered private-use glyphs independently.
+
+The ordinary export comes from the same workflow's verify artifact. The diagnostic applies edits.json only in a temporary checkout and builds a separate export using the source-generated light SVG. The original export and normal preview regressions are independent of that build. Both previews serve the article using the repository's preview server. The evidence inventory hashes sorted relative paths and their file SHA-256 digests as compact JSON. A separate assertion ties the browser's navigation response bytes to the corresponding HTML file.

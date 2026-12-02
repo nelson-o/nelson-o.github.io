@@ -1,0 +1,28 @@
+{
+  "lib/mdx/render.tsx": {
+    "original": "bd89fc6b4bf48f6b022cf48d0496f044ce21e4ffc49ea23e2e9415737bd3ead0",
+    "edits": [
+      [
+        "import { Fragment, jsx, jsxs } from \"react/jsx-runtime\";\n",
+        "import manifest from \"./chart-probe.json\";\nimport {createHash} from \"node:crypto\";\nimport styles from \"@/components/ui/mermaid-block.module.css\";\nimport { Fragment, jsx, jsxs } from \"react/jsx-runtime\";\n"
+      ],
+      [
+        "  const child = React.Children.only(children);\n",
+        "  const scope = React.useId().replace(/[^a-zA-Z0-9_-]/g, \"\");\n  const child = React.Children.only(children);\n"
+      ],
+      [
+        "    return <MermaidBlock chart={String(child.props.children ?? \"\").trim()} />;\n",
+        "    const chart = String(child.props.children ?? \"\").trim();\n    const key = createHash(\"sha256\").update(chart).digest(\"hex\");\n    const entry = locale === \"en\" ? manifest.artifacts[key as keyof typeof manifest.artifacts] : undefined;\n    if (!entry) return <MermaidBlock chart={chart}/>;\n    return <figure className={styles.root} data-mermaid-chart=\"true\" data-static-chart>\n      <div className={styles.viewport} tabIndex={0}><div className={styles.diagram} dangerouslySetInnerHTML={{__html:entry.svg.replaceAll(\"INSTANCE-\", \"sg-\"+scope+\"-\")}} /></div>\n      <details className={styles.source}><summary>Diagram source</summary><pre><code>{chart}</code></pre></details>\n    </figure>;\n"
+      ]
+    ]
+  },
+  "components/ui/mermaid-block.module.css": {
+    "original": "05a79a188fce3afaad180468efc142204491c00a23c551018e66dc252dfb23c7",
+    "edits": [
+      [
+        "  :global(.theme-dark) .viewport { background: #111a2e; }\n  .fallback { width: auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }\n}\n",
+        "  :global(.theme-dark) .viewport { background: #111a2e; }\n  .fallback { width: auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }\n}\n\n@media print {\n  [data-static-chart] > .source { display: none; }\n}\n"
+      ]
+    ]
+  }
+}
