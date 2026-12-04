@@ -12,7 +12,7 @@
       ],
       [
         "    return <MermaidBlock chart={String(child.props.children ?? \"\").trim()} />;\n",
-        "    const chart = String(child.props.children ?? \"\").trim();\n    const key = createHash(\"sha256\").update(chart).digest(\"hex\");\n    const entry = locale === \"en\" ? manifest.artifacts[key as keyof typeof manifest.artifacts] : undefined;\n    if (!entry) return <MermaidBlock chart={chart}/>;\n    return <figure className={styles.root} data-mermaid-chart=\"true\" data-static-chart>\n      <div className={styles.viewport} tabIndex={0}><div className={styles.diagram} dangerouslySetInnerHTML={{__html:entry.svg.replaceAll(\"INSTANCE-\", \"sg-\"+scope+\"-\")}} /></div>\n      <details className={styles.source}><summary>Diagram source</summary><pre><code>{chart}</code></pre></details>\n    </figure>;\n"
+        "    const chart = String(child.props.children ?? \"\").trim();\n    const key = createHash(\"sha256\").update(chart).digest(\"hex\");\n    const entry = locale === \"en\" ? manifest.artifacts[key as keyof typeof manifest.artifacts] : undefined;\n    if (!entry) return <MermaidBlock chart={chart}/>;\n    return <figure className={styles.root} data-mermaid-chart=\"true\" data-static-chart={key}>\n      <div className={styles.viewport} tabIndex={0}>{([\"light\",\"dark\"] as const).map(mode =>\n        <div key={mode} className={styles.diagram} data-diagram-mode={mode} dangerouslySetInnerHTML={{__html:entry[mode].svg.replaceAll(\"INSTANCE-\", \"static-\"+scope+\"-\"+mode+\"-\")}} />)}</div>\n      <details className={styles.source}><summary>Diagram source</summary><pre><code>{chart}</code></pre></details>\n    </figure>;\n"
       ]
     ]
   },
@@ -21,7 +21,7 @@
     "edits": [
       [
         "  :global(.theme-dark) .viewport { background: #111a2e; }\n  .fallback { width: auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }\n}\n",
-        "  :global(.theme-dark) .viewport { background: #111a2e; }\n  .fallback { width: auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }\n}\n\n@media print {\n  [data-static-chart] > .source { display: none; }\n}\n"
+        "  :global(.theme-dark) .viewport { background: #111a2e; }\n  .fallback { width: auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }\n}\n\n@media print {\n  [data-static-chart] > .source { display: none; }\n}\n\n.root [data-diagram-mode=\"dark\"], :global(.theme-dark) .root [data-diagram-mode=\"light\"] { display: none; }\n:global(.theme-dark) .root [data-diagram-mode=\"dark\"] { display: block; }\n"
       ]
     ]
   }

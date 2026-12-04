@@ -27,15 +27,34 @@ function inventory(dir) {
 let artifact;
 report.entries = await generateDigest(env, (entries, digest) => {
   if (digest !== "35e26001dd3f33782b5afffce2db1641757fb2831f78eb8234c22fe79d7177f4") throw Error("Generator mismatch: " + digest);
-  const {svg, sourceKey} = entries[0];
-  report.firstSvg = hash(svg);
-  let scoped = svg;
-  for (const id of [...svg.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]).sort((a,b)=>b.length-a.length)) {
-    scoped = scoped.replaceAll('id="'+id+'"','id="INSTANCE-'+id+'"');
-    scoped = scoped.replace(new RegExp("#"+id.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?![\\w-])","g"),"#INSTANCE-"+id);
+  const artifacts = {};
+  report.svgHashes = {};
+  for (const {svg, sourceKey, mode} of entries) {
+    let scoped = svg;
+    for (const id of [...svg.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]).sort((a,b)=>b.length-a.length)) {
+      scoped = scoped.replaceAll('id="'+id+'"','id="INSTANCE-'+id+'"');
+      scoped = scoped.replace(new RegExp("#"+id.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?![\\w-])","g"),"#INSTANCE-"+id);
+    }
+    (artifacts[sourceKey] ??= {})[mode] = {svg: scoped};
+    (report.svgHashes[sourceKey] ??= {})[mode] = hash(svg);
   }
-  artifact = JSON.stringify({artifacts:{[sourceKey]:{svg:scoped}}});
+  artifact = JSON.stringify({artifacts});
 });
+// Verify all ten generated SVGs in the browser's actual navigation response.
+function verifyInlineCharts(html) {
+  const figures = [...html.matchAll(/<figure[^>]* data-static-chart="([a-f0-9]+)"[^>]*>([\s\S]*?)<\/figure>/g)];
+  const {artifacts} = JSON.parse(artifact);
+  if (figures.length !== Object.keys(artifacts).length) throw Error("Incomplete inline chart manifest");
+  for (const [, key, figure] of figures) {
+    for (const mode of ["light", "dark"]) {
+      const start = figure.indexOf('data-diagram-mode="'+mode+'"><svg');
+      const prefix = figure.slice(start).match(/<svg id="(static-[^"]+?-(?:light|dark)-)pre-/)?.[1];
+      if (start < 0 || !prefix || !figure.slice(start).startsWith('data-diagram-mode="'+mode+'">'+artifacts[key][mode].svg.replaceAll("INSTANCE-",prefix))) {
+        throw Error("Inline SVG differs from the generated artifact: "+key+" "+mode);
+      }
+    }
+  }
+}
 report.manifest = hash(artifact);
 // Actions checkout can materialize a source archive in a container without Git.
 const excluded = new Set([".git", ".next", "node_modules", "out", "test-results", "playwright-report"]);
@@ -64,23 +83,33 @@ for (const [kind,dir,port] of [["ordinary",path.resolve("out"),4741],["candidate
   const server = spawn("bun",["scripts/preview-export.ts"],{env:{...process.env,EXPORT_DIR:dir,PORT:String(port)},stdio:["ignore","pipe","inherit"]});
   try {
     await Promise.race([once(server.stdout,"data"),once(server,"exit").then(()=>{throw Error("Preview exited");})]);
-    for (const readiness of kind==="ordinary"?["immediate","ready"]:["immediate"]) {
-      const browser = await chromium.launch({env});
-      try {
-        const page = await browser.newPage({ viewport:{width:390,height:844}, deviceScaleFactor:1,isMobile:true,hasTouch:true,colorScheme:"light" });
-        await page.addInitScript(()=>addEventListener("beforeprint",()=>{window.printOrigin=scrollY;},{once:true}));
-        const response = await page.goto("http://localhost:"+port+route+"?theme=light",{waitUntil:"load"});
-        if (readiness==="ready") {
-          await page.waitForFunction(()=>document.querySelectorAll("[data-mermaid-chart] svg").length===5);
-          await page.evaluate(()=>document.fonts.ready);
-        }
-        const name = kind+"-"+readiness;
-        await page.pdf({path:path.join(evidence,name+".pdf"),format:"A4",printBackground:true,margin:{top:"12mm",bottom:"12mm",left:"12mm",right:"12mm"}});
-        const body = await response.body();
-        const scrollY = await page.evaluate(()=>window.printOrigin);
-        if(hash(body)!==routeHash || scrollY!==0 || body.includes('data-static-chart')!==(kind==="candidate")) throw Error("Unexpected served export or print origin");
-        report.prints[name]={served:hash(body),scrollY,chrome:browser.version()};
-      } finally { await browser.close(); }
+    for (const theme of ["light", "dark"]) {
+      for (const readiness of kind==="ordinary"?["immediate","ready"]:["immediate"]) {
+        const browser = await chromium.launch({env});
+        try {
+          const page = await browser.newPage({ viewport:{width:390,height:844}, deviceScaleFactor:1,isMobile:true,hasTouch:true,colorScheme:theme });
+          await page.addInitScript(()=>addEventListener("beforeprint",()=>{window.printOrigin=scrollY;
+            window.printCharts = [...document.querySelectorAll("[data-static-chart]")].map(figure => ({
+              key: figure.dataset.staticChart,
+              modes: [...figure.querySelectorAll("[data-diagram-mode]")].filter(el => el.getBoundingClientRect().height > 0 && el.querySelector("svg")).map(el => el.dataset.diagramMode)
+            }));},{once:true}));
+          const response = await page.goto("http://localhost:"+port+route+"?theme="+theme,{waitUntil:"load"});
+          if (readiness==="ready") {
+            await page.waitForFunction(()=>document.querySelectorAll("[data-mermaid-chart] svg").length===5);
+            await page.evaluate(()=>document.fonts.ready);
+          }
+          const name = theme+"-"+kind+"-"+readiness;
+          await page.pdf({path:path.join(evidence,name+".pdf"),format:"A4",printBackground:true,margin:{top:"12mm",bottom:"12mm",left:"12mm",right:"12mm"}});
+          const body = await response.body();
+          if (kind === "candidate") verifyInlineCharts(body.toString("utf8"));
+          const scrollY = await page.evaluate(()=>window.printOrigin);
+          if(hash(body)!==routeHash || scrollY!==0 || body.includes('data-static-chart')!==(kind==="candidate")) throw Error("Unexpected served export or print origin");
+          const charts = await page.evaluate(()=>window.printCharts);
+          const expected = kind === "candidate" ? Object.keys(report.svgHashes).map(key => ({key,modes:[theme]})) : [];
+          if (JSON.stringify(charts)!==JSON.stringify(expected)) throw Error("Unexpected chart assets at print: "+name+" "+JSON.stringify(charts));
+          report.prints[name]={served:hash(body),scrollY,charts,chrome:browser.version()};
+        } finally { await browser.close(); }
+      }
     }
   } finally {server.kill();}
 }
