@@ -1,0 +1,33 @@
+// Executed by WebDriver in the article document.
+const figure = document.querySelectorAll('[data-mermaid-chart]')[1];
+const svg = figure?.querySelector('svg');
+if (!svg) return null;
+const labels = [...svg.querySelectorAll('foreignObject')].map(box => {
+  const p = box.querySelector('p') || box;
+  const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+  const lines = new Set();
+  const bounds = box.getBoundingClientRect();
+  let overhang = 0;
+  while (walker.nextNode()) {
+    const r = document.createRange();
+    r.selectNodeContents(walker.currentNode);
+    for (const rect of r.getClientRects()) {
+      lines.add(rect.top);
+      overhang = Math.max(overhang, bounds.left - rect.left, rect.right - bounds.right,
+        bounds.top - rect.top, rect.bottom - bounds.bottom);
+    }
+  }
+  const icons = [...p.querySelectorAll('i')].map(icon => ({
+    glyph: getComputedStyle(icon, '::before').content,
+    width: icon.getBoundingClientRect().width,
+    font: getComputedStyle(icon, '::before').fontFamily,
+  }));
+  return {fontFamily: getComputedStyle(p).fontFamily, fontSize: getComputedStyle(p).fontSize, text: p.textContent.trim(), lines: lines.size, width: bounds.width, overhang, icons};
+});
+const ends = [...svg.querySelectorAll('[marker-end]')].map(edge => {
+  const id = edge.getAttribute('marker-end').match(/#([^)'"]+)/)?.[1];
+  return !!id && !!svg.querySelector('#' + CSS.escape(id));
+});
+return {viewport: [innerWidth, innerHeight], theme: document.documentElement.className,
+  staticChart: figure.hasAttribute('data-static-chart'), viewBox: svg.getAttribute('viewBox'),
+  paint: getComputedStyle(svg.querySelector('g.node rect')).fill, id: svg.id, labels, ends};
