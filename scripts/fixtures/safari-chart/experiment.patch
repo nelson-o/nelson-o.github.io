@@ -1,0 +1,160 @@
+--- a/package.json
++++ b/package.json
+@@ -5,7 +5,7 @@
+   "packageManager": "bun@1.3.2",
+   "scripts": {
+     "dev": "bun scripts/dev.ts",
+-    "build": "bun run assets:covers && next build",
++    "build": "node scripts/font-gate.mjs && python3 scripts/build-article.py && bun run assets:covers && next build",
+     "assets:covers": "bun scripts/generate-entry-covers.ts",
+     "metrics:build": "bun scripts/build-metrics.ts",
+     "optimize:og": "bun scripts/optimize-og-heroes.ts",
+--- a/components/ui/mermaid-block.module.css
++++ b/components/ui/mermaid-block.module.css
+@@ -48,3 +48,5 @@
+   :global(.theme-dark) .viewport { background: #111a2e; }
+   .fallback { width: auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+ }
++
++@media print { [data-static-chart] > .source {display:none;} }
+--- a/lib/mdx/render.tsx
++++ b/lib/mdx/render.tsx
+@@ -1,3 +1,6 @@
++import manifest from "./chart-probe.json";
++import {createHash} from "node:crypto";
++import styles from "@/components/ui/mermaid-block.module.css";
+ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
+ import React from "react";
+
+@@ -22,10 +25,18 @@
+ };
+
+ function MdxPre({ children, locale, ...props }: React.HTMLAttributes<HTMLPreElement> & { locale: Locale }) {
++  const scope = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
+   const child = React.Children.only(children);
+
+   if (React.isValidElement<CodeElementProps>(child) && child.props.className === "language-mermaid") {
+-    return <MermaidBlock chart={String(child.props.children ?? "").trim()} />;
++    const chart = String(child.props.children ?? "").trim();
++    const key = createHash("sha256").update(chart).digest("hex");
++    const entry = manifest.artifacts[key as keyof typeof manifest.artifacts];
++    if (!entry) return <MermaidBlock chart={chart}/>;
++    return <figure className={styles.root} data-mermaid-chart="true" data-static-chart>
++      <div className={styles.viewport} tabIndex={0}><div className={styles.diagram} dangerouslySetInnerHTML={{__html:entry.svg.replaceAll("INSTANCE-", "sg-"+scope+"-")}} /></div>
++      <details className={styles.source}><summary>Diagram source</summary><pre><code>{chart}</code></pre></details>
++    </figure>;
+   }
+
+   if (React.isValidElement<CodeElementProps>(child) && child.type === "code" &&
+--- a/scripts/probe-diagram-generation.mjs
++++ b/scripts/probe-diagram-generation.mjs
+@@ -7,7 +7,7 @@
+ const { chromium } = req('@playwright/test');
+ const hash = x => createHash('sha256').update(x).digest('hex');
+ const read = f => fs.readFileSync(path.join(root, f));
+-const mdx = read('content/en/ideas/agent-loops.mdx').toString().replace(/^---\n[\s\S]*?\n---\n/, '');
++const mdx = read('content/'+process.env.LOCALE+'/ideas/agent-loops.mdx').toString().replace(/^---\n[\s\S]*?\n---\n/, '');
+ const { compile } = await import(pathToFileURL(req.resolve('@mdx-js/mdx')));
+ const charts = [];
+ await compile(mdx, { remarkPlugins: [() => tree => { function visit(n) { if (n.type === 'code' && n.lang === 'mermaid')
+@@ -24,9 +24,9 @@
+ }
+ assets.set('/vendor/fontawesome/css/all.min.css', Buffer.from(fa));
+ assets.set('/renderer.js', read('node_modules/mermaid/dist/mermaid.min.js'));
+-const html = '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>' + globals + ':root{--font-sans:"Noto Sans",sans-serif}</style><link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css"></head><body><main data-section="ideas"></main></body></html>';
++const html = '<!doctype html><html lang="' + process.env.LOCALE + '"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>' + globals + ':root{--font-sans:"Noto Sans",sans-serif}</style><link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css"></head><body><main data-section="ideas"></main></body></html>';
+ export async function generateDigest(env, capture) {
+-    const b = await chromium.launch({ env });
++    const b = await chromium.launch({env,args:['--font-render-hinting=slight']});
+     try {
+         const entries = [];
+         for (const mode of ['light', 'dark']) {
+--- a/scripts/fixtures/noto-sans/fonts.conf
++++ b/scripts/fixtures/noto-sans/fonts.conf
+@@ -2,6 +2,7 @@
+ <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+ <fontconfig>
+   <dir prefix="relative">.</dir>
++  <dir>CJK_FONT_DIR</dir>
+   <cachedir prefix="xdg">fontconfig</cachedir>
+   <match target="pattern">
+     <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
+--- /dev/null
++++ b/scripts/font-gate.mjs
+@@ -0,0 +1,9 @@
++import fs from 'node:fs';
++const rows={},all=[];
++for(const loc of ['en','zh-tw','zh-cn','ja']){
++ process.env.LOCALE=loc;
++ const {generateDigest}=await import('./probe-diagram-generation.mjs?locale='+loc);
++ await generateDigest(process.env,(entries,digest)=>{all.push(...entries);rows[loc]={digest,boxes:entries.filter(e=>e.mode==='light').map(e=>e.svg.match(/viewBox="([^"]+)"/)[1])};});
++}
++fs.writeFileSync('metrics.json',JSON.stringify(rows,null,2));
++fs.writeFileSync('source-only.json',JSON.stringify(all));
+--- /dev/null
++++ b/scripts/build-article.py
+@@ -0,0 +1,64 @@
++import json,re
++from pathlib import Path
++from xml.etree import ElementTree as ET
++dst=Path('.')
++art={'artifacts':{}}
++for e in json.loads(Path('source-only.json').read_text()):
++ s=e['svg']; names=set(re.findall(r'\bid="([^"]+)"',s))
++ for k in sorted(names,key=len,reverse=True):
++  s=s.replace('id="'+k+'"','id="INSTANCE-'+k+'"')
++  s=re.sub('#'+re.escape(k)+r'(?![\w-])','#INSTANCE-'+k,s)
++ art['artifacts'].setdefault(e['sourceKey'],{})[e['mode']]={'svg':s}
++color=re.compile(r'#[a-fA-F0-9]{3,8}\b|rgba?\([0-9., %]+\)|hsla?\([0-9., %]+\)')
++out={}
++for key,v in art['artifacts'].items():
++ light,dark=(v[t]['svg'] for t in ['light','dark'])
++ l,d=map(ET.fromstring,(light,dark));nodes=list(l.iter()); other=list(d.iter());assert len(nodes)==len(other)
++ stops=0;pairs={}
++ def token(a,b):
++  if a==b:return a
++  assert color.fullmatch(a) and color.fullmatch(b)
++  k=pairs.setdefault((a,b),'--ng-'+str(len(pairs)));return 'var('+k+')'
++ for a,b in zip(nodes,other):
++  assert a.tag==b.tag and a.tail==b.tail and a.attrib.keys()==b.attrib.keys()
++  if not a.tag.endswith('}style'):assert a.text==b.text
++  for k in a.attrib:
++   if a.get(k)!=b.get(k):
++    assert k=='stop-color';stops+=1
++    light=light.replace('stop-color="'+a.get(k)+'"','stop-color="'+token(a.get(k),b.get(k))+'"')
++ lcss,dcss=[re.search(r'<style>(.*?)</style>',s,re.S)[1] for s in (light,dark)]
++ assert color.split(lcss)==color.split(dcss)
++ vals=iter(color.findall(dcss));css=color.sub(lambda m:token(m[0],next(vals)),lcss)
++ assert next(vals,None) is None
++ selector='#'+l.get('id')
++ def declarations(i):return '{'+''.join(k+':'+v[i]+';' for v,k in pairs.items())+'}'
++ css=selector+declarations(0)+'.theme-dark '+selector+declarations(1)+css
++ out[key]={'svg':light.replace('<style>'+lcss+'</style>','<style>'+css+'</style>')}
++ print(key[:8],len(nodes),'nodes,',len(pairs),'paint pairs,',stops,'gradient stops')
++data={'artifacts':out}
++for entry in data['artifacts'].values():
++ s=entry['svg']
++ suffixes=re.findall(r'\[id\$="([^"]+)"\]',s)
++ names={}
++ def rename(m):
++  name=m.group()
++  if name not in names: names[name]='INSTANCE-i'+format(len(names),'x')+next((k for k in suffixes if name.endswith(k)),'')
++  return names[name]
++ short=re.sub(r'INSTANCE-[a-zA-Z0-9_-]+',rename,s)
++ reverse={v:k for k,v in names.items()}
++ assert re.sub(r'INSTANCE-[a-zA-Z0-9_-]+',lambda m:reverse[m.group()],short)==s
++ entry['svg']=short
++
++styles=set()
++for i,v in enumerate(out.values()):
++ s=v['svg']
++ if 'class="flowchart"' not in s[:200]: continue
++ root=re.match('<svg id="([^"]+)"',s)[1]; m=re.search('<style>(.*?)</style>',s); css=m[1]
++ refs=set(re.findall(r'url\(#[^)]+\)',css)); assert len(refs)==1
++ ref=refs.pop(); shared=css.replace(ref,'var(--article-paint)').replace('#'+root,':where(svg[data-article-flow]):is(#article-flow-specificity,*)')
++ styles.add(shared)
++ s=(s[:m.start()]+s[m.end():]).replace('class="flowchart" style="','class="flowchart" data-article-flow="" style="--article-paint:'+ref+';')
++ if i%5==0:s=s.replace('><','><style>'+shared+'</style><',1)
++ v['svg']=s
++assert len(styles)==1 and len(out)==20
++Path('lib/mdx/chart-probe.json').write_text(json.dumps(data,ensure_ascii=False))

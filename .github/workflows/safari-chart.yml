@@ -1,0 +1,66 @@
+name: Diagnostic Japanese chart in Safari
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/safari-chart.yml'
+      - 'scripts/fixtures/safari-chart/**'
+permissions:
+  contents: read
+jobs:
+  pair:
+    if: github.event.pull_request.draft && github.head_ref == 'diag/156-safari-pair' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:eac9b0a5312cdab40ee8c2429df5bf19bffdccf8f3bf3c42268e173f97541645
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund bun@1.3.2 && echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: bash scripts/fixtures/safari-chart/build-pair.sh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: safari-paired-exports
+          path: pair/
+          retention-days: 1
+  safari:
+    needs: pair
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: safari-paired-exports
+          path: pair
+      - name: Verify pair and start installed SafariDriver
+        run: |
+          test "$(uname -m)" = arm64
+          cd pair
+          shasum -a 256 -c SHA256SUMS
+          for variant in base trial; do
+            mkdir "$variant"
+            tar -xzf "$variant.tgz" -C "$variant"
+          done
+          sudo /usr/bin/safaridriver --enable
+      - run: python3 scripts/fixtures/safari-chart/safari.py
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari-chart-evidence
+          path: safari-evidence/
+          retention-days: 7
