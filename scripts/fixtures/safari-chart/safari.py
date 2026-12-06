@@ -135,25 +135,34 @@ def run(session):
                     execute("document.querySelectorAll('[data-mermaid-chart]')[1]"
                             ".scrollIntoView({block:'center', behavior:'instant'})")
                     post("/frame", {"id": None})
-                    rect = execute("""
-                        const frame = document.querySelector('iframe');
-                        const f = frame.getBoundingClientRect();
-                        const svg = frame.contentDocument.querySelectorAll('[data-mermaid-chart] svg')[1];
-                        const r = svg.getBoundingClientRect();
-                        return {x:f.x+r.x, y:f.y+r.y, width:r.width, height:r.height,
-                          dpr:devicePixelRatio, viewport:[innerWidth,innerHeight],
-                          visible:r.width>0 && r.height>0 && r.left>=0 && r.top>=0 &&
-                            r.right<=frame.clientWidth+1 && r.bottom<=frame.clientHeight+1 &&
-                            f.left+r.left>=0 && f.top+r.top>=0 &&
-                            f.left+r.right<=innerWidth+1 && f.top+r.bottom<=innerHeight+1};
-                    """)
-                    report.setdefault("screenshots", {})[key] = rect
-                    if not rect["visible"]:
-                        raise RuntimeError(f"{key}: chart outside screenshot viewport: {rect}")
-                    png = base64.b64decode(command("GET", "/session/" + session + "/screenshot"), validate=True)
-                    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
-                        raise ValueError(f"{key}: invalid PNG")
-                    (OUT / (key + ".png")).write_bytes(png)
+                    images = report.setdefault("screenshots", {}).setdefault(key, {})
+                    for edge in ["left", "right"]:
+                        rect = post("/execute/sync", {"script": """
+                            const frame = document.querySelector('iframe');
+                            const f = frame.getBoundingClientRect();
+                            const figure = frame.contentDocument.querySelectorAll('[data-mermaid-chart]')[1];
+                            const port = figure.querySelector('[tabindex="0"]');
+                            port.scrollLeft = arguments[0] === 'right' ? port.scrollWidth : 0;
+                            const box = port.getBoundingClientRect();
+                            const svg = figure.querySelector('svg').getBoundingClientRect();
+                            const x = f.left + box.left, y = f.top + box.top;
+                            return {x, y, width:box.width, height:box.height, svgWidth:svg.width,
+                              scrollLeft:port.scrollLeft, maxScroll:port.scrollWidth-port.clientWidth,
+                              dpr:devicePixelRatio, viewport:[innerWidth,innerHeight],
+                              visible:box.width>0 && svg.height>0 && svg.bottom<=box.bottom &&
+                                svg.top>=box.top && svg.right>box.left && svg.left<box.right &&
+                                box.left>=0 && box.right<=frame.clientWidth+1 && box.top>=0 &&
+                                box.bottom<=frame.clientHeight+1 && x>=0 && y>=0 &&
+                                x+box.width<=innerWidth+1 && y+box.height<=innerHeight+1};
+                        """, "args": [edge]})
+                        images[edge] = rect
+                        expected = rect["maxScroll"] if edge == "right" else 0
+                        if not rect["visible"] or abs(rect["scrollLeft"] - expected) > 1:
+                            raise RuntimeError(f"{key}-{edge}: chart scrollport not in view: {rect}")
+                        png = base64.b64decode(command("GET", "/session/" + session + "/screenshot"), validate=True)
+                        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                            raise ValueError(f"{key}-{edge}: invalid PNG")
+                        (OUT / (key + "-" + edge + ".png")).write_bytes(png)
                     post("/frame", {"id": {ELEMENT: element("iframe")}})
                 else:
                     report["observations"][key] = obs
