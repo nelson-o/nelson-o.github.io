@@ -9,6 +9,7 @@ import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 OUT = Path("safari-evidence")
@@ -25,8 +26,18 @@ def command(method, path, body=None):
     data = None if body is None else json.dumps(body).encode()
     request = Request("http://127.0.0.1:4456" + path, data=data, method=method,
                       headers={"Content-Type": "application/json"})
-    with urlopen(request, timeout=45) as response:
-        return json.load(response)["value"]
+    try:
+        with urlopen(request, timeout=45) as response:
+            return json.load(response)["value"]
+    except HTTPError as exc:
+        raw = exc.read().decode(errors="replace")
+        try:
+            detail = json.loads(raw)
+        except ValueError:
+            detail = raw
+        error = {"method": method, "endpoint": path, "status": exc.code, "detail": detail}
+        report.setdefault("driverErrors", []).append(error)
+        raise RuntimeError(json.dumps(error, ensure_ascii=False)) from exc
 
 
 def until(check, message):
@@ -53,7 +64,7 @@ def run(session):
         post("/element/" + element(selector) + "/click", {})
 
     post("/window/rect", {"width": 900, "height": 1000})
-    for variant, port in [("base", 4871), ("trial", 4872)]:
+    def visit(variant, port, capture):
         root = Path("pair", variant)
         # Safari has a minimum desktop window width. Give the real route its own
         # 390px browsing context; record both actual viewports.
@@ -83,21 +94,50 @@ def run(session):
                     obs = execute(measure)
                     if not obs or "theme-" + theme not in obs["theme"]:
                         return None
+                    if capture and obs["paint"] != report["observations"][variant + "-" + theme]["paint"]:
+                        return None
                     if previous and previous["paint"] == obs["paint"]:
                         return None
                     return obs
                 obs = until(ready, "Requested diagram palette did not appear")
                 key = variant + "-" + theme
-                report["observations"][key] = obs
                 assert obs["viewport"][0] == 390 and obs["staticChart"] == (variant == "trial")
-                fig = execute("const e=document.querySelectorAll('[data-mermaid-chart]')[1];"
-                              "e.scrollIntoView({block:'center'});return e")[ELEMENT]
-                png = command("GET", "/session/" + session + "/element/" + fig + "/screenshot")
-                (OUT / (key + ".png")).write_bytes(base64.b64decode(png))
+                if capture:
+                    execute("document.querySelectorAll('[data-mermaid-chart]')[1]"
+                            ".scrollIntoView({block:'center', behavior:'instant'})")
+                    post("/frame", {"id": None})
+                    rect = execute("""
+                        const frame = document.querySelector('iframe');
+                        const f = frame.getBoundingClientRect();
+                        const svg = frame.contentDocument.querySelectorAll('[data-mermaid-chart] svg')[1];
+                        const r = svg.getBoundingClientRect();
+                        return {x:f.x+r.x, y:f.y+r.y, width:r.width, height:r.height,
+                          dpr:devicePixelRatio, viewport:[innerWidth,innerHeight],
+                          visible:r.width>0 && r.height>0 && r.left>=0 && r.top>=0 &&
+                            r.right<=frame.clientWidth+1 && r.bottom<=frame.clientHeight+1 &&
+                            f.left+r.left>=0 && f.top+r.top>=0 &&
+                            f.left+r.right<=innerWidth+1 && f.top+r.bottom<=innerHeight+1};
+                    """)
+                    report.setdefault("screenshots", {})[key] = rect
+                    if not rect["visible"]:
+                        raise RuntimeError(f"{key}: chart outside screenshot viewport: {rect}")
+                    png = base64.b64decode(command("GET", "/session/" + session + "/screenshot"), validate=True)
+                    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                        raise ValueError(f"{key}: invalid PNG")
+                    (OUT / (key + ".png")).write_bytes(png)
+                    post("/frame", {"id": {ELEMENT: element("iframe")}})
+                else:
+                    report["observations"][key] = obs
+                    print(key, json.dumps(obs, ensure_ascii=False), flush=True)
                 previous = obs
         finally:
             server.shutdown()
             server.server_close()
+    variants = [("base", 4871), ("trial", 4872)]
+    for variant, port in variants:
+        visit(variant, port, capture=False)
+    for variant, port in variants:
+        visit(variant, port, capture=True)
     for theme in ["light", "dark"]:
         base, trial = (report["observations"][v + "-" + theme] for v in ["base", "trial"])
         for obs in [base, trial]:
@@ -124,6 +164,7 @@ try:
     session = command("POST", "/session", {"capabilities": {"alwaysMatch": {"browserName": "safari"}}})
     sid = session["sessionId"]
     report["capabilities"] = session["capabilities"]
+    print("Safari session", json.dumps(report["capabilities"]), report["driver"], flush=True)
     run(sid)
 finally:
     (OUT / "session.json").write_text(json.dumps(report, indent=2))
