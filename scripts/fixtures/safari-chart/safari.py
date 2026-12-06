@@ -61,7 +61,11 @@ def run(session):
         return post("/element", {"using": "css selector", "value": selector})[ELEMENT]
 
     def click(selector):
-        post("/element/" + element(selector) + "/click", {})
+        post("/execute/sync", {"script": """
+            const button = document.querySelector(arguments[0]);
+            if (!button?.checkVisibility() || button.disabled) throw Error('Settings button unavailable');
+            button.click();
+        """, "args": [selector]})
 
     post("/window/rect", {"width": 900, "height": 1000})
     def visit(variant, port, capture):
@@ -75,6 +79,7 @@ def run(session):
         server = ThreadingHTTPServer(("127.0.0.1", port), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            post("/frame", {"id": None})
             post("/url", {"url": f"http://127.0.0.1:{port}/diagnostic-frame.html"})
             report["outerViewport"] = execute("return [innerWidth, innerHeight]")
             post("/frame", {"id": {ELEMENT: element("iframe")}})
@@ -90,7 +95,17 @@ def run(session):
                         return True
                     click("button.theme-toggle")
                     return execute("return !!document.querySelector('button.theme-toggle[aria-expanded=true]')")
-                until(open_settings, "Settings did not open")
+                try:
+                    until(open_settings, "Settings did not open")
+                except RuntimeError:
+                    print("Settings state", execute("""
+                        return {url:location.href,ready:document.readyState,
+                          buttons:[...document.querySelectorAll('button.theme-toggle')].map(b=>({
+                            html:b.outerHTML.slice(0,450),visible:b.checkVisibility()})),
+                          figures:document.querySelectorAll('[data-static-chart]').length,
+                          dialogs:[...document.querySelectorAll('[role=dialog]')].map(d=>d.ariaHidden)}
+                    """), flush=True)
+                    raise
                 selector = f'[role=dialog][aria-hidden=false] input[name=theme-preference][value={theme}]'
                 # Use the visible label in the active dialog. WebDriver element
                 # coordinates inside the nested browsing context are unreliable.
