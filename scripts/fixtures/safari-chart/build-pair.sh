@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Run only inside the pinned Linux image. The normal Pages export is untouched.
 set -euo pipefail
-fixture="$PWD/scripts/fixtures/safari-chart"
+checkout_root=$(pwd -P)
+workspace_root=$(cd -- "$GITHUB_WORKSPACE" && pwd -P)
+if [[ "$checkout_root" != "$workspace_root" ]]; then
+  echo "Expected to run in the Actions checkout" >&2
+  exit 1
+fi
+fixture="$checkout_root/scripts/fixtures/safari-chart"
 pair="$RUNNER_TEMP/diagram-pair"
 mkdir -p "$pair"/{base,trial,inputs}
+git -c safe.directory="$checkout_root" -C "$checkout_root" archive --output="$pair/base.tar" "$BASE_SHA"
 for variant in base trial; do
-  git archive "$BASE_SHA" | tar -x -C "$pair/$variant"
+  tar -xf "$pair/base.tar" -C "$pair/$variant"
 done
 (cd "$pair/trial" && git apply --no-index "$fixture/experiment.patch")
 cd "$pair/inputs"
