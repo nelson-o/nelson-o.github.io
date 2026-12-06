@@ -22,7 +22,7 @@ const labels = [...svg.querySelectorAll('foreignObject')].map(box => {
     width: icon.getBoundingClientRect().width,
     font: getComputedStyle(icon, '::before').fontFamily,
   }));
-  return {font: getComputedStyle(p).font, text: p.textContent.trim(), lines: lines.size, width: bounds.width, overhang, icons};
+  return {fontFamily: getComputedStyle(p).fontFamily, fontSize: getComputedStyle(p).fontSize, text: p.textContent.trim(), lines: lines.size, width: bounds.width, overhang, icons};
 });
 const ends = [...svg.querySelectorAll('[marker-end]')].map(edge => {
   const id = edge.getAttribute('marker-end').match(/#([^)'"]+)/)?.[1];

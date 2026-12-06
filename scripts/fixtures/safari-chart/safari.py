@@ -83,13 +83,27 @@ def run(session):
                   "Article did not render all five diagrams")
             previous = None
             for theme in ["light", "dark"]:
-                click("button.theme-toggle")
-                radio = element(f'input[value="{theme}"]')
-                label = post("/execute/sync", {"script": "return arguments[0].closest('label')",
-                                               "args": [{ELEMENT: radio}]})
-                post("/element/" + label[ELEMENT] + "/click", {})
-                if execute("return document.querySelector('button.theme-toggle').getAttribute('aria-expanded') === 'true'"):
+                # Static SVGs can be present before Settings is interactive.
+                # Observe the dialog state after activation before selecting a radio.
+                def open_settings():
+                    if execute("return !!document.querySelector('button.theme-toggle[aria-expanded=true]')"):
+                        return True
                     click("button.theme-toggle")
+                    return execute("return !!document.querySelector('button.theme-toggle[aria-expanded=true]')")
+                until(open_settings, "Settings did not open")
+                selector = f'[role=dialog][aria-hidden=false] input[name=theme-preference][value={theme}]'
+                # Use the visible label in the active dialog. WebDriver element
+                # coordinates inside the nested browsing context are unreliable.
+                post("/execute/sync", {"script": """
+                    const radio = document.querySelector(arguments[0]);
+                    const label = radio?.closest('label');
+                    if (!label || !label.checkVisibility() || radio.disabled)
+                        throw Error('Theme option is unavailable');
+                    label.click();
+                """, "args": [selector]})
+                until(lambda: execute("return document.documentElement.dataset.themePreference") == theme,
+                      "Settings did not apply the requested preference")
+                click("button.theme-toggle")
                 def ready():
                     obs = execute(measure)
                     if not obs or "theme-" + theme not in obs["theme"]:
