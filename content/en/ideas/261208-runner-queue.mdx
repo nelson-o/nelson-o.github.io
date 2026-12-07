@@ -1,0 +1,22 @@
+---
+title: "What was the runner doing for those sixteen minutes?"
+date: 2026-12-08
+summary: "Follow one revision from push to result. Its ten-minute check can take twenty-six minutes to answer, even when the runner is working exactly as expected."
+published: false
+translationKey: 261208-runner-queue
+tags: [delivery, platform]
+---
+
+Imagine pushing the last of three revisions to a branch and settling in for a ten-minute test. There is one runner with one execution slot. Each revision needs the same check, which reads its own checkout and writes only temporary local files. The first push arrived at minute zero, the second at minute two, and yours at minute four. Nobody else is using the runner. When should you come back?
+
+If the runner takes jobs in arrival order, the first test finishes at minute ten and the second at twenty. Yours starts then and finishes at thirty. From your push, that is sixteen minutes in the queue and ten in execution. The number you care about as the reviewer is **26 minutes to an answer on the revision in front of you**. Someone looking only at the duration of each test sees ten minutes every time.
+
+Now suppose only the current revision needs a result. When the second arrives, stop the first check and give its slot to the second. Do the same when yours arrives. Assuming cancellation and handoff are instantaneous, you start at minute four and finish at fourteen. You wait ten minutes for exactly the same test. Across the three revisions the runner was occupied for two plus two plus ten minutes, or **14 runner-minutes**, down from 30. Those first four minutes still count. And if the runner is a machine you pay for all day, freeing sixteen minutes makes room for other work without telling you anything about the change in your bill.
+
+## Which work can you leave unfinished?
+
+Before changing the queue, stop a trial run halfway through and ask what survives. A half-written report in a disposable checkout can go away with it. A package that has already been published, a database migration or a deployment that has updated half the hosts is a different matter. A newer commit does nothing to repair that state. Keep those jobs outside this cancellation policy. Also check who needs the old result: if every revision must have its own completed record, the premise of the example no longer holds.
+
+GitLab gives that distinction a concrete setting. With `workflow:auto_cancel:on_new_commit` set to `interruptible`, a new commit on the same branch cancels only jobs marked `interruptible: true`. The default policy, `conservative`, allows the redundant pipeline to be canceled only while no non-interruptible job has started. Choose the policy and the eligible jobs together. [GitLab workflow reference](https://docs.gitlab.com/ci/yaml/#workflowauto_cancelon_new_commit)
+
+Before buying another runner, take a few busy branches and line up each push, job start, cancellation and finish by commit. How long did the revision that actually got reviewed wait for its result? How much of its queue time was occupied by obsolete checks you could safely stop? If most of the wait was behind work that still needed to finish, extra capacity deserves a closer look. If the queue was already empty and the test itself took ten minutes, a second slot would still leave you waiting those ten minutes. [GitLab’s guide to pipeline efficiency](https://docs.gitlab.com/ci/pipelines/pipeline_efficiency/)
