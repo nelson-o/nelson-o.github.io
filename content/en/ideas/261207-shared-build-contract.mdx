@@ -1,0 +1,28 @@
+---
+title: "Who gets to upgrade the shared build?"
+date: 2026-12-07
+summary: "A report moves from dist/ to reports/. Two teams need the change on different dates. That small move reveals what a shared CI module has promised its callers."
+published: false
+translationKey: 261207-shared-build-contract
+tags: [delivery, platform]
+---
+
+Imagine two teams sharing a build job that writes a bundle-size report to `dist/size.json`. The storefront team wants to move the report to `reports/size.json` before Friday. Everything in `dist/` goes into its download, and customers have no use for the report. The SDK team has a good reason to wait. Its release check reads the old path, and the engineer who owns that check is halfway through cutting a patch release.
+
+The proposed change is one line. Whether Friday becomes a deadline for both teams depends on what they agreed to share.
+
+## Start with the reader of the file
+
+Open the SDK release check and work backwards. It needs a JSON object with a numeric `bytes` field at a known path. It can read that file after a successful build. If measurement fails, the job must fail too, or a stale report could clear the release. Those are useful promises to write down. The name of the temporary directory used to calculate the number can stay private.
+
+That distinction suggests a small interface. Let the build job take a project directory and a report layout, with two accepted layouts, `dist` and `reports`. Keep `dist` as the default in this revision. The SDK's size limit belongs beside its release check, where someone reviewing a change can see why this SDK is allowed that many bytes. A shared build has little reason to know that number.
+
+GitLab made CI/CD components and inputs generally available in 17.0 in May 2024. A caller can select a component version, and the component can declare allowed input values and defaults. That gives the maintainer a place to express the two layouts. It still takes a test to establish what lands in each directory. [GitLab 17.0 release notes](https://docs.gitlab.com/releases/17/gitlab-17-0-released/) · [Components](https://docs.gitlab.com/ci/components/) · [Inputs](https://docs.gitlab.com/ci/inputs/)
+
+## Try the upgrade from each side
+
+For the SDK fixture, start with an empty workspace and the existing calling configuration. Run the proposed module, then run the SDK's reader against `dist/size.json`. For the storefront fixture, select `reports`, read the new path and inspect the download: the report should be absent from the package. That last check catches an implementation that copies the report to both locations. Both readers would have passed.
+
+Keep the same permissions in those fixtures that the real callers grant. Writing a file in the build workspace gives this example everything it needs. If a later revision also wants to post a comment on a pull request, let the caller decide whether to add that step and grant the necessary permission. GitHub Actions makes one part of this boundary explicit: a reusable workflow can retain or reduce the caller's `GITHUB_TOKEN` permissions, but cannot increase them. [GitHub’s reusable workflow reference](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)
+
+Once the fixtures pass, the storefront can review two changes together: its reference to the tested module revision and its choice of `reports`. The SDK can keep its existing reference through the patch release. If the storefront finds a packaging problem, reverting its own reference and layout choice restores the previous arrangement without moving the SDK. Only when the SDK has migrated is there a reason to discuss removing the old layout. The teams can share the implementation and still choose different Fridays.
