@@ -1,0 +1,18 @@
+---
+title: "Which jobs belong on the same runner?"
+date: 2026-12-09
+summary: "A Mac is the right place to check a Safari bug. Whether that same Mac should sign a release is a different decision."
+published: false
+translationKey: 261209-runner-placement
+tags: [delivery, platform]
+---
+
+Imagine a storefront team asking to borrow the desktop app team’s Mac for ten minutes. A label wraps onto a second line in Safari, and they want to see whether their change fixes it. There’s a Mac sitting idle. Then someone mentions what it does on Fridays: it signs the desktop release. That detail changes the answer even though the browser test still takes ten minutes.
+
+Start with the question the job must answer. If the storefront promises that the label fits in a particular version of Safari, give the test that browser and record the version that actually ran. The rest of the storefront’s checks can stay on Linux. A documentation project and an SDK can share those Linux workers too, provided their jobs are admitted under the same trust rules and each gets a clean environment with only the access it needs. There’s no reason to reserve a whole machine just because a second repository has a different name.
+
+The harder question is who can change the code that runs there. A browser test executes code from a proposed change. A signing job exercises authority to release software under someone else’s name. Ask what would still keep those two jobs apart if tomorrow’s test script changed. GitLab Runner lets administrators configure several runner entries, each with an executor. Its shell executor runs commands on the host. Giving two entries different names on the same Mac leaves the underlying machine in common. [GitLab Runner advanced configuration](https://docs.gitlab.com/runner/configuration/advanced-configuration/)
+
+For this example, give browser checks a separate Mac environment with no signing identity or route to the signing service. Reserve the release environment for admitted release jobs, and have the release team control admission outside the change being tested. A clean working directory is useful housekeeping. It cannot settle who may use credentials available to the host account. GitLab’s guidance on self-managed runners calls out this distinction when it recommends using the shell executor only for trusted builds. [GitLab runner security guidance](https://docs.gitlab.com/runner/security/)
+
+Now the storefront has someone to ask when the screenshot changes after a browser update. The browser pool’s owner can say which Safari version ran, while the storefront team still decides whether the label wrapped correctly. The platform team maintains the ordinary Linux workers, and the release team can account for every job allowed to sign. That gives the next project three understandable choices. Before adding a fourth, ask which result the existing machines cannot establish, or which permission the job should never inherit.
