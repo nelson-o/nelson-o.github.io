@@ -1,7 +1,8 @@
+import { DocumentLanguage } from "@/components/layout/document-language";
 import { isLocale } from "@/lib/i18n";
 import { notFound } from "next/navigation";
 
-import { isProfileLocale } from "@/lib/profile-locales";
+import { getProfileHrefLang, isProfileLocale } from "@/lib/profile-locales";
 
 export default async function LocaleLayout({
   children,
@@ -18,6 +19,7 @@ export default async function LocaleLayout({
   }
 
   return <>
+    <DocumentLanguage lang={getProfileHrefLang(locale)} />
     {isLocale(locale) && <link rel="alternate" type="application/rss+xml" title="RSS" href={`/${locale}/feed.xml`} />}
     {children}
   </>;
