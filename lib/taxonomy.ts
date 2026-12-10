@@ -14,6 +14,7 @@ export const tags = {
 } as const satisfies Record<string, Labels>;
 
 export const series = {
+  "web-api-benchmarks": { en: "Web API benchmarks", "zh-tw": "Web API 實測", "zh-cn": "Web API 实测", ja: "Web API ベンチマーク" },
   "agentic-delivery": { en: "Agentic delivery", "zh-tw": "Agent 交付實務", "zh-cn": "Agent 交付实务", ja: "エージェント開発の実践" },
   "device-frontend": { en: "Frontend for devices", "zh-tw": "裝置前端", "zh-cn": "设备前端", ja: "デバイスのフロントエンド" },
 } as const satisfies Record<string, Labels>;

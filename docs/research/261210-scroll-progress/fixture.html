@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8"><title>Reading progress fixture</title>
+<style>
+* {box-sizing:border-box} html, body {margin:0} main {height:7800px;background:repeating-linear-gradient(#fff 0 99px,#ddd 99px 100px)}
+#bar {position:fixed;inset:0 0 auto;height:6px;background:#1565c0;transform-origin:left;transform:scaleX(0);will-change:transform}
+</style>
+<div id="bar"></div><main></main>
+<script>
+let writes = 0, timer, frame, intervals, last, busyMs, startTime, tasks;
+const bar = document.querySelector("#bar");
+window.setup = mode => {
+  if (mode === "timeline") {
+    const timeline = new ScrollTimeline({source:document.scrollingElement, axis:"block"});
+    bar.animate([{transform:"scaleX(0)"},{transform:"scaleX(1)"}],{timeline,fill:"both",easing:"linear"});
+  } else {
+    // Both the article height and viewport stay fixed throughout each trial.
+    const range = document.scrollingElement.scrollHeight - innerHeight;
+    let pending = false;
+    addEventListener("scroll", () => {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(() => {
+        bar.style.transform = "scaleX(" + scrollY / range + ")";
+        writes++; pending = false;
+      });
+    },{passive:true});
+  }
+};
+window.sample = () => ({y:scrollY, width:bar.getBoundingClientRect().width});
+window.start = load => {
+  writes = 0; intervals = []; last = undefined; busyMs = 0; tasks = 0;
+  startTime = performance.now();
+  function observe(t) {
+    if (last !== undefined) intervals.push(t-last);
+    last = t; frame = requestAnimationFrame(observe);
+  }
+  frame = requestAnimationFrame(observe);
+  if (load) timer = setInterval(() => {
+    const s = performance.now();
+    while (performance.now()-s < load) { /* controlled main-thread occupation */ }
+    busyMs += performance.now()-s; tasks++;
+  },80);
+};
+window.stop = async () => {
+  cancelAnimationFrame(frame); clearInterval(timer);
+  const wallMs = performance.now()-startTime;
+  const sorted = intervals.slice().sort((a,b)=>a-b);
+  const p95Ms = sorted[Math.ceil(sorted.length*.95)-1];
+  const gestureWrites = writes;
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  return {...window.sample(),writes:gestureWrites,busyMs,tasks,wallMs,intervals:sorted.length,p95Ms};
+};
+</script>

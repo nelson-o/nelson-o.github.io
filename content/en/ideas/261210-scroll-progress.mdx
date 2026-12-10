@@ -1,0 +1,27 @@
+---
+title: "Does a reading progress bar need a scroll listener?"
+date: 2026-12-10
+summary: "Round 1 compares ScrollTimeline with a passive listener across 24 Chromium runs. The two bars agreed on position. The interesting difference was who had to write the transform."
+published: false
+translationKey: 261210-scroll-progress
+tags: [web-infra, platform]
+series: web-api-benchmarks
+---
+
+A reader stops halfway down an article. The blue line at the top ought to stop halfway across the screen. That gives us a useful first test for a new API: before asking which version feels smoother, can we get both to draw the same line?
+
+This became a timely question on October 29, 2026, when web.dev reported that Firefox 159 had enabled scroll-driven animations by default and the feature had reached Baseline Newly available. The specification lets an animation take its progress from a scroll offset. For this round I used the JavaScript constructor, `new ScrollTimeline({source: document.scrollingElement, axis: "block"})`, as the timeline for a linear animation from `scaleX(0)` to `scaleX(1)`. The compatibility milestone covers multiple engines. The measurements below come from one version of Chromium. [October platform roundup](https://web.dev/blog/web-platform-10-2026) · [Scroll-driven Animations specification](https://drafts.csswg.org/scroll-animations-1/)
+
+## Give the old implementation a fair run
+
+Both bars were fixed at the top, 800 pixels wide, with their transform origin on the left. The alternative kept a passive scroll listener, cached the scrollable range and allowed at most one outstanding animation-frame callback. That callback read the current offset and wrote one transform. Neither version changed the bar’s layout width. The fixture holds the document height still; a real article with images loading later would need to update the fallback’s cached range.
+
+Before timing each run, I moved through a 7,200-pixel scroll range in quarters and back to the start. After settling, the transformed bar had to measure 0, 200, 400, 600, 800 and 0 CSS pixels, each within one pixel. Then Chromium received a browser-generated mouse scroll gesture for 2,400 pixels at a requested 1,600 pixels per second. All 24 runs finished with the bar about 266.67 pixels wide, one third of the way across. The position checks passed before and after the gesture; they say nothing about intermediate frames.
+
+## What changed while the reader was scrolling?
+
+I ran six trials per implementation per workload, alternating order, in headless Chromium 151.0.7922.173 on one Linux host. For the busy condition a timer occupied the main thread for 24 ms every 80 ms. Measured occupied time per gesture was about 456 ms at the median for both versions. A separate observer recorded gaps between main-thread animation-frame timestamps. I took the 95th percentile within each gesture, then the median of the six results.
+
+With no added work, that interval was 16.70 ms for the timeline and 16.75 ms for the listener. Under load it was 33.30 ms for both. The fallback made a median of 90.5 style writes per quiet run and 82.5 under load. The timeline made zero application-side transform writes during either gesture. The lower fallback count under load makes sense alongside the longer callback gaps: fewer updates can fit in the same stretch of scrolling. A half write is just the midpoint of the two middle runs.
+
+For a bar like this I’d choose the timeline where available and keep the listener for browsers that need it. The browser can own the relationship between scroll position and scale, and the application can stop scheduling those writes. This experiment did not measure compositor presentation, so it cannot tell us which bar reached a physical display first during a long task. That would take frame-by-frame evidence from the display path. For round one, the evidence supports a simpler implementation with matching settled positions; it supplies no smoothness or field INP win. [Fixture, commands and raw runs](https://github.com/nelson-o/nelson-o.github.io/tree/5cd7d4f17323c937128ae77e2825e3126f28dc65/docs/research/261210-scroll-progress)
