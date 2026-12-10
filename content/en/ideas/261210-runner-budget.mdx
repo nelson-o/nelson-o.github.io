@@ -1,0 +1,18 @@
+---
+title: "Which runner charge would actually go away?"
+date: 2026-12-10
+summary: "One team gets the largest share of the weekly runner bill. Before giving up a worker, it follows the charge to the invoice and the wait back to the reviewer."
+published: false
+translationKey: 261210-runner-budget
+tags: [delivery, platform]
+---
+
+Imagine a weekly cost review where the storefront team sees 600 units against its name on a runner bill of 1,000. Someone suggests dropping one of the two workers reserved for weekday afternoons. It sounds fair enough. But before anyone gives up the slot, the engineer who runs the pool asks to see the line on the invoice that would disappear.
+
+All the figures here are fictional. The provider charges 800 units a week under a commitment that runs through the quarter. Another 200 pays for extra capacity by the hour. Finance divides the combined bill among teams according to occupied runner minutes. The storefront used 60%, so 600 is the right allocation under that rule. Switch off a committed worker tomorrow and the 800 is still due. The hourly charge, on the other hand, can change this week. Writing down how shared costs are apportioned makes that distinction easier to discuss. [FinOps Foundation on allocation](https://www.finops.org/framework/capabilities/allocation/)
+
+What would the team give up to reduce the hourly charge? Its promise to reviewers is a first useful result within 12 minutes for at least 95% of revisions submitted during the afternoon peak. Start the clock at the latest revision sent for review. Stop it at a required check that passes or points to something the author can fix. A runner crash gives the reviewer neither answer. Keep revisions with no answer visible as missed targets, and count each revision only once even if a job retries. That makes the unit of work explicit. [FinOps Foundation on unit economics](https://www.finops.org/framework/capabilities/unit-economics/)
+
+In this example the team trials two schedules against the same recorded peak arrivals and check workloads. All 200 revisions get a useful result in each trial. With both workers available, the peak p95 is 9 minutes. Releasing one for the entire afternoon pushes it to 17. That schedule would cut the hourly charge by 80 units, but it breaks the promise reviewers plan around. A second trial keeps both workers through the rush and releases one afterward. Peak p95 comes in at 10 minutes, and the shorter booking removes 40 units of hourly charges. Neither trial borrows the signing worker: release approval excludes review jobs from that environment.
+
+The team picks the second schedule for a week. If the trial holds, the whole bill goes from 1,000 to 960 units. What shows up against the storefront next week still depends on everyone’s share of usage. At the next review, bring the hourly invoice line, the number of revisions that got a useful answer, and the peak p95. If the charge stayed put or reviewers missed their target, those three numbers tell the team which part of the decision to revisit.
