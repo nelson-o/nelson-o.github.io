@@ -1,0 +1,22 @@
+---
+title: "Which bundle did staging approve?"
+date: 2026-12-11
+summary: "A promotion times out. Before retrying it, recover what staging approved and find out what production is serving."
+published: false
+translationKey: 261211-promotion-receipt
+tags: [delivery, platform]
+---
+
+Picture the operator looking at two messages. Staging says the storefront bundle passed. The job that was supposed to promote it says “timed out.” Both messages can be accurate even if production is already serving the new release. The first thing worth opening is the approval record. A green build beside the same commit won’t tell the operator which bytes staging tested.
+
+Give that approval enough detail to survive the job that created it. In this example it names the storefront production target, the bundle’s SHA-256 digest, the original producing build and attempt, and the release and generation it was allowed to replace. Keep the approval and the original bundle somewhere the retry can read. If the bundle has expired, stop and obtain a new approval for a newly tested artifact. A rebuild can pick up a changed input even when the source revision is identical.
+
+The job doing the retry needs its own log entry. In GitLab a retried job gets a new job ID. In GitHub Actions a workflow rerun keeps its run ID and increments its attempt number. Both are useful for finding out who tried what. Neither convention gives today’s attempt permission to substitute its output for yesterday’s approved bundle. [GitLab job retries](https://docs.gitlab.com/ci/jobs/) · [GitHub Actions variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
+
+## Ask the target one question it can answer atomically
+
+Before touching production, verify the artifact against the approval. For a signed provenance statement, that includes verifying its signature against trusted roots, matching its subject digest to the bytes, and checking the expected builder and source. A producer name copied into a JSON file cannot establish that trust. [SLSA artifact verification](https://slsa.dev/spec/v1.2/verifying-artifacts)
+
+Now ask production to install that digest **only if the approved predecessor and generation are still current**. The target must enforce the condition as part of the write. A successful read followed by an unconditional write leaves a gap in which a colleague can promote another release. If the condition fails, read the target again. If it already has the approved digest, reconcile the receipt with the target’s release history and check the health of that version. There is nothing to upload twice, and matching bytes alone don’t establish which attempt installed them. If a different release got there first, leave it in place. If production cannot tell you what is running, keep the outcome open.
+
+I tried the decision with one release pointer in an in-memory SQLite database. A conditional update advanced generation 9 to 10. I discarded its reply and retried with the original inputs. The second call returned “reconcile receipt and check health”; the generation stayed at 10. Missing bytes, changed bytes, a different producer, a different target, an intervening release and a missing target row each left the prior state untouched. The fixture used trusted test inputs. It didn’t deploy anything, verify a signature or probe a service. What it demonstrated was narrower and useful at the console: losing the reply needn’t turn a retry into a second release.
