@@ -1,0 +1,20 @@
+---
+title: "我們核准的是 action 的哪一版程式碼？"
+date: 2026-12-12
+summary: "同一行工作流程，隔天可能跑到不同的程式碼。沿著一個版本標籤，看審查決定怎麼落到組織的允許清單。"
+published: false
+translationKey: 261212-action-review
+tags: [delivery, platform]
+---
+
+假設星期五你審過一份測試流程，共用的格式化工具用的是 `v3`。星期一，設定一字未改，工具卻要求重排一大段程式碼。先別急著請同事改格式。值得先查的是，光靠這一行，有沒有可能在儲存庫毫無變動的情況下，跑到另一版工具？
+
+拿紙筆試一次。假設 `v3` 起初對應到發行標籤 `v3.1.0`，兩者都指向提交 A。產生鎖定檔時，工具可能順手把流程中的標籤改成這個明確版本。為了公平比較，沒上鎖的流程也寫成 `v3.1.0`。現在讓發布者把**這個標籤本身**移到 B。一般的標籤參照會選到 B；直接填入 A 的完整 SHA，仍會選到 A；採用鎖定檔且該標籤記錄為 A 的流程，也會選到 A。如果移動的只有 `v3`，就測不出後兩條標籤參照的差別。這是用虛構提交推演解析結果。
+
+升級時，兩種固定版本的寫法各有一個方便審查的位置。完整 SHA 的差異直接出現在呼叫 action 的那一行。使用鎖定檔則能在流程裡讀到版本名稱，再到鎖定檔比對提交，連同間接用到的 action 一起看。無論採哪個做法，A 到 B 之間改了什麼，仍得有人讀。鎖定一個有問題的版本，也會讓問題穩定重現。[GitHub 發布公告](https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/)
+
+接著換到管理組織允許清單的人。假如規則只允許格式化工具的發行標籤，採用鎖定檔後，GitHub 會拿鎖定的 SHA 比對清單。即使實際程式碼仍是已核准的 A，原規則也可能對不上。若組織原意是逐版核准，就先將審過的完整 SHA 加進清單，再讓使用端採用鎖定檔。用萬用字元會放寬授權。下次先審 B、允許 B，等最後一個使用端遷移後才移除 A。[GitHub 設定指南](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)
+
+我會從維護共用工作流程的儲存庫開始。使用端若在 job 層級呼叫另一份流程，而且要固定該流程的內容，這條參照也得另外填完整 SHA。裡面用到的 action 歸定義流程的儲存庫鎖定。請維護者在提出升級時一併附上相依項目的差異，使用端就能同時審到流程本身與它將執行的程式碼。[共用流程的相依項目](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)
+
+要把它列為組織規範之前，先確認目標組織實際可用的功能。GitHub 10 月 28 日的公告列出 Free、Team 和 Enterprise Cloud，含資料落地版本；設定指南目前仍標示 Enterprise Cloud。這個例子沒有實測帳戶資格或託管環境的強制執行。值得帶進審查會議的問題是：下一個提交由誰核准，每個使用端又能在哪裡看到這項決定？[公告](https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/) · [設定指南](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)

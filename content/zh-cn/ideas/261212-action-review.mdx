@@ -1,0 +1,20 @@
+---
+title: "我们批准的是 action 的哪个提交？"
+date: 2026-12-12
+summary: "工作流里的版本名没变，执行的代码却可能变了。沿着一个标签，看代码审查如何与组织的许可规则对上。"
+published: false
+translationKey: 261212-action-review
+tags: [delivery, platform]
+---
+
+假设周五你审过一份测试工作流，共用的格式化工具写的是 `v3`。到了周一，同一行配置还在，工具却要求重新排版一大段代码。先别忙着让同事改格式。更值得查清的问题是，这个仓库没有改动时，那一行配置有没有可能选中另一版代码？
+
+用一个标签就能把问题说清楚。假设 `v3` 最初对应发行标签 `v3.1.0`，两者都指向提交 A。生成锁文件时，工具可能把工作流里的引用改成具体的发行标签。为了公平比较，普通工作流也写成 `v3.1.0`。现在假设发布者把**这个发行标签**移到了 B。未锁定的引用会选 B，直接写 A 的完整 SHA 会选 A，而已启用锁文件、将该标签记为 A 的工作流也会选 A。只移动大版本标签，无法检验这两条发行标签引用的差别。这里用的都是虚构提交。
+
+到了升级评审，两种写法给人看的地方不同。用完整 SHA，调用 action 的那一行就会出现变更。用锁文件，工作流仍然保留可读的版本名，评审者可以打开锁文件的差异，核对新旧提交，也能看到它间接调用的其他 action。两种办法都需要有人读懂 A 到 B 改了什么。锁定有问题的代码，同样会把问题保留下来。[GitHub 发布公告](https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/)
+
+再看看组织的许可清单。假如原规则按发行标签放行这个工具，工作流启用锁文件后，GitHub 会按锁定的 SHA 匹配清单。即使实际代码仍是已经批准的 A，原有规则也可能匹配不上。如果管理目标是逐个提交审批，就先把审过的完整 SHA 加入清单，再迁移使用方。换成通配符会扩大授权。下次先审 B 并放行，等最后一个使用方升级之后再移除 A。[GitHub 配置指南](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)
+
+我会从维护共享工作流的仓库做起。使用方可以在 job 层调用另一个工作流；要固定调用的是哪份定义，这条引用也得单独写完整 SHA。里面依赖的 action 则由定义工作流的仓库通过自己的锁文件管理。维护者提出升级时，把依赖变更和工作流提交放在一起，使用方才有足够的信息决定要不要跟进。[共享工作流的依赖](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)
+
+在组织范围内提出硬性要求之前，先确认目标组织能用哪些功能。GitHub 10 月 28 日的公告列出 Free、Team 和 Enterprise Cloud，包括有数据驻留要求的版本；配置指南目前仍标注 Enterprise Cloud。这个例子没有验证账号资格或托管环境的策略执行。留给评审会的问题很具体：谁有权批准下一个提交，每个使用方在哪里能看到这次批准？[公告](https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/) · [配置指南](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)

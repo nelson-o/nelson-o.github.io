@@ -1,0 +1,20 @@
+---
+title: "Which revision of the action did we approve?"
+date: 2026-12-12
+summary: "A shared action keeps the same version label while its code changes. Follow the review decision from one workflow into the organization’s allowlist."
+published: false
+translationKey: 261212-action-review
+tags: [delivery, platform]
+---
+
+Imagine reviewing a test workflow on Friday. It calls a shared formatter at `v3`. On Monday the same line is still there, yet the formatter produces a different diff. Before asking anyone to fix their formatting, you want to settle a smaller question. Could that line have selected different code without a change in this repository?
+
+Try it on paper with a single reference. Say the major tag initially resolves to release tag `v3.1.0`, and both point to commit A. The lockfile generator can rewrite the workflow to show that specific release tag. So give the ordinary workflow that same tag too. Now suppose its publisher moves **that exact tag** to B. The unlocked reference selects B. A workflow written with A’s full commit SHA still selects A. An onboarded workflow whose lockfile records A for that tag also selects A. Moving only the major tag would tell us nothing about these two release-tag references. This is a resolution example with invented commits.
+
+That distinction matters in the review queue. With a full SHA in the workflow, the proposed upgrade is visible on the line that calls the action. With a lockfile, reviewers can read the release name in the workflow and inspect the old and new commits in the lockfile diff, including changes to actions pulled in by the named action. In either case someone still has to read the code between A and B. A stable reference can keep running a mistake just as reliably as a fix. [GitHub’s release announcement](https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/)
+
+Now consider the team that owns the organization’s allowed-actions policy. Suppose its rule names the formatter at the release tag. GitHub documents that an onboarded workflow is checked against the locked SHA. A tag-only rule can therefore stop matching even when the formatter still runs the very revision the reviewer approved. For a policy intended to approve one revision at a time, add the reviewed full SHA before onboarding the consumer. A wildcard would grant a broader permission. At upgrade time, review B, allow it, move the consumer, and retire A once its remaining consumers have moved. [GitHub’s onboarding guide](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)
+
+I’d start with the repository that owns the shared workflow. A caller can invoke it at the job level, and that reference needs its own full SHA if the caller wants to fix the workflow definition in place. The actions inside are covered by the defining repository’s lockfile. Ask its owner to show the dependency diff alongside the workflow revision. That gives the caller’s reviewer two concrete things to inspect when an upgrade arrives. [Reusable workflows and their dependencies](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)
+
+Before making this an organization-wide requirement, check availability in the intended organization. GitHub’s October 28 announcement lists Free, Team and Enterprise Cloud, including Enterprise Cloud with data residency. The setup guide still labels the feature Enterprise Cloud. No account entitlement or hosted enforcement was tested for this example. The decision worth taking to review is narrower: who can approve the next commit, and where will each consumer see that approval? [Announcement](https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available/) · [Setup guide](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies)
