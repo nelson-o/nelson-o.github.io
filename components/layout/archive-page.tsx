@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { SeriesPath } from "@/components/layout/series-path";
+import { ArchiveReturnFocus } from "@/components/ui/archive-return-focus";
 import { EntryRow } from "@/components/ui/entry-row";
 import { SiteSidebarLayout } from "@/components/layout/site-sidebar";
 import { archiveKinds, getArchive, type ArchiveKind } from "@/lib/archives";
@@ -22,6 +23,7 @@ export function ArchivePage({ locale, kind, id, archive }: {
   return (
     <SiteSidebarLayout locale={locale}>
       <div data-archive-content="">
+        {showYearNavigation && <ArchiveReturnFocus />}
         <nav className={styles.navigation} aria-label={copy.navigation}>
           {archiveKinds.map((item) => (
             <Link key={item} href={`/${locale}/${item}`} aria-current={item === kind && !id ? "page" : undefined}>
@@ -34,7 +36,7 @@ export function ArchivePage({ locale, kind, id, archive }: {
           <nav className={styles.yearNavigation} aria-labelledby="archive-years-label" data-archive-years="">
             <p id="archive-years-label">{getArchiveYearsCopy(locale)}</p>
             <ul>
-              {years.map((year) => <li key={year}><a href={`#archive-year-${year}`}>{year}</a></li>)}
+              {years.map((year) => <li key={year}><Link href={`#archive-year-${year}`}>{year}</Link></li>)}
             </ul>
           </nav>
         )}
