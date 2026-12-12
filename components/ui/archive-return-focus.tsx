@@ -8,11 +8,19 @@ const rowSelector = "[data-archive-content] a[data-entry-row]";
 export function ArchiveReturnFocus() {
   useLayoutEffect(() => {
     const saved = window.history.state?.[stateKey];
-    if (saved?.document === performance.timeOrigin && saved.url === location.href &&
-        document.activeElement === document.body) {
+    // Let the router finish focusing a year fragment before resuming at the saved row.
+    const restore = requestAnimationFrame(() => {
+      if (saved?.document !== performance.timeOrigin || saved.url !== location.href) return;
+      const active = document.activeElement;
+      const onYear = active?.matches("[data-archive-content] h2[id]") &&
+        location.hash === `#${active.id}`;
+      if (active !== document.body && !onYear) return;
       const rows = document.querySelectorAll<HTMLAnchorElement>(rowSelector);
-      Array.from(rows).find(row => row.href === saved.href)?.focus({ preventScroll: true });
-    }
+      const row = Array.from(rows).find(row => row.href === saved.href);
+      if (!row) return;
+      if (onYear) window.scrollTo({ top: saved.scrollY, behavior: "instant" });
+      row.focus({ preventScroll: true });
+    });
 
     function remember(event: MouseEvent) {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -20,7 +28,7 @@ export function ArchiveReturnFocus() {
       if (!link) return;
       const state = { ...window.history.state };
       if (event.detail === 0 && link === document.activeElement && link.matches(rowSelector)) {
-        state[stateKey] = { document: performance.timeOrigin, url: location.href, href: link.href };
+        state[stateKey] = { document: performance.timeOrigin, url: location.href, href: link.href, scrollY: window.scrollY };
       } else if (stateKey in state) {
         delete state[stateKey];
       } else {
@@ -30,7 +38,10 @@ export function ArchiveReturnFocus() {
     }
 
     document.addEventListener("click", remember, true);
-    return () => document.removeEventListener("click", remember, true);
+    return () => {
+      cancelAnimationFrame(restore);
+      document.removeEventListener("click", remember, true);
+    };
   }, []);
 
   return null;

@@ -36,7 +36,7 @@ export function ArchivePage({ locale, kind, id, archive }: {
           <nav className={styles.yearNavigation} aria-labelledby="archive-years-label" data-archive-years="">
             <p id="archive-years-label">{getArchiveYearsCopy(locale)}</p>
             <ul>
-              {years.map((year) => <li key={year}><a href={`#archive-year-${year}`}>{year}</a></li>)}
+              {years.map((year) => <li key={year}><Link href={`#archive-year-${year}`}>{year}</Link></li>)}
             </ul>
           </nav>
         )}

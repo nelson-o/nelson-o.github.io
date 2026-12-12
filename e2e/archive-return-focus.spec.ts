@@ -46,3 +46,30 @@ test("returning after a pointer activation does not restore an old keyboard targ
   await expect(rows.nth(1)).not.toBeFocused();
   await expect(rows.first()).not.toBeFocused();
 });
+
+for (const locale of ["en", "zh-tw"]) {
+  test(`${locale}: Back from an article resumes after the Archive year jump`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 650 });
+    await page.goto(`/${locale}/posts/?theme=dark`);
+    const jump = page.locator("[data-archive-years]").getByRole("link", { name: "2026" });
+    await jump.focus();
+    await page.keyboard.press("Enter");
+    const archive = new URL(`/${locale}/posts/?theme=dark#archive-year-2026`, page.url()).href;
+    await expect(page).toHaveURL(archive);
+    await expect(page.locator("#archive-year-2026")).toBeFocused();
+    const rows = page.locator('[aria-labelledby="archive-year-2026"] [data-entry-row]');
+    for (let step = 0; step < 5; step++) await page.keyboard.press("Tab");
+    const row = rows.nth(4);
+    await expect(row).toBeFocused();
+    const next = rows.nth(5);
+    const y = await page.evaluate(() => scrollY);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("article")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(archive);
+    await expect(row).toBeFocused();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(y);
+    await page.keyboard.press("Tab");
+    await expect(next).toBeFocused();
+  });
+}
