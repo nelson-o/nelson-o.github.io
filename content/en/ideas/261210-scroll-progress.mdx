@@ -2,7 +2,7 @@
 title: "Does a reading progress bar need a scroll listener?"
 date: 2026-12-10
 summary: "Round 1 compares ScrollTimeline with a passive listener across 24 Chromium runs. The two bars agreed on position. The interesting difference was who had to write the transform."
-published: false
+published: true
 translationKey: 261210-scroll-progress
 tags: [web-infra, platform]
 series: web-api-benchmarks
@@ -16,6 +16,14 @@ This became a timely question on October 29, 2026, when web.dev reported that Fi
 
 Both bars were fixed at the top, 800 pixels wide, with their transform origin on the left. The alternative kept a passive scroll listener, cached the scrollable range and allowed at most one outstanding animation-frame callback. That callback read the current offset and wrote one transform. Neither version changed the bar’s layout width. The fixture holds the document height still; a real article with images loading later would need to update the fallback’s cached range.
 
+## Where exactly does the article end?
+
+There’s an easy way to get a convincing animation and a wrong answer. Divide the current offset by the height of the whole document. In this fixture the document is 7,800 CSS pixels tall and the viewport shows 600 of them. When the reader reaches the bottom, the top of the viewport is only 7,200 pixels down the page. The wrong formula leaves about 62 pixels of blue missing from an 800-pixel bar. You could watch the bar move all afternoon and never spot that error until you reached the end.
+
+Even the right denominator needs a product decision. Imagine appending a long discussion below the last paragraph. A document tracker will count the comments. If the label promises progress through the essay, the bar should probably be full before the first comment appears. That calls for a different end point in both implementations. For this comparison the entire scrollable document is the article, so we can calculate the expected width independently of either animation.
+
+The return trip matters too. A bar that only ever grows can pass every checkpoint on the way down. Going back to zero catches that particular shortcut. Waiting three animation callbacks at each stop gives both implementations a chance to settle. It also deliberately makes the test insensitive to a bar that spends one frame in the wrong place.
+
 Before timing each run, I moved through a 7,200-pixel scroll range in quarters and back to the start. After settling, the transformed bar had to measure 0, 200, 400, 600, 800 and 0 CSS pixels, each within one pixel. Then Chromium received a browser-generated mouse scroll gesture for 2,400 pixels at a requested 1,600 pixels per second. All 24 runs finished with the bar about 266.67 pixels wide, one third of the way across. The position checks passed before and after the gesture; they say nothing about intermediate frames.
 
 ## What changed while the reader was scrolling?
@@ -23,5 +31,21 @@ Before timing each run, I moved through a 7,200-pixel scroll range in quarters a
 I ran six trials per implementation per workload, alternating order, in headless Chromium 151.0.7922.173 on one Linux host. For the busy condition a timer occupied the main thread for 24 ms every 80 ms. Measured occupied time per gesture was about 456 ms at the median for both versions. A separate observer recorded gaps between main-thread animation-frame timestamps. I took the 95th percentile within each gesture, then the median of the six results.
 
 With no added work, that interval was 16.70 ms for the timeline and 16.75 ms for the listener. Under load it was 33.30 ms for both. The fallback made a median of 90.5 style writes per quiet run and 82.5 under load. The timeline made zero application-side transform writes during either gesture. The lower fallback count under load makes sense alongside the longer callback gaps: fewer updates can fit in the same stretch of scrolling. A half write is just the midpoint of the two middle runs.
+
+## Read one trial before averaging six
+
+Take the first quiet listener trial. The observer collected 95 intervals and the listener wrote 91 transforms. Those counters answer different questions. The observer asks for another callback even if the offset stays put. The listener waits for a scroll event before scheduling work. Subtracting the two counts would give four, but calling those four dropped frames would require knowing what the display actually showed.
+
+For that trial, sorting the 95 gaps and taking the nearest rank puts the 95th percentile at observation 91, counting from one. Its value was 16.8 milliseconds. The same calculation on the first busy listener trial uses 87 gaps and picks observation 83. That gap was about 33.3 milliseconds. The listener also happened to write 83 times in that run. One number is a position in a sorted list and the other counts assignments. Their agreement is a coincidence.
+
+The busy listener wrote 83, 83, 82, 81, 78 and 83 times in run order. If you’re trying this on a different machine, that spread is worth keeping alongside the median. Two runs can end at the same width after taking different paths there. Pooling all the gaps would also give the runs with more callbacks more influence. Taking one percentile per run gives every gesture a vote.
+
+## What would change the choice?
+
+Suppose a reader expands a footnote while stopped at offset 3,600. If the expansion adds 800 pixels below the viewport and the offset holds, progress falls from one half to 45 percent. The bar should shrink from 400 pixels to 360 without the reader touching the wheel. That’s a useful additional acceptance test for a real fallback. Refreshing the range only when the next scroll event arrives would leave a plausible but stale answer on screen. This is a worked example outside the fixed-height measurements.
+
+I’d also test a restored reading position and a page short enough to fit entirely in the viewport. The former needs an initial value before the first gesture. The latter has a zero denominator, so the design needs a rule. I’d hide the bar on that page. Neither case is represented by a gesture starting at the very top of a long document.
+
+If the decision instead hinges on visual lag, I’d put a visible ruler beside the content and record the ruler and bar in the same presented frames. At each frame, compare the position implied by the ruler with the visible end of the bar. A bar that catches up in a burst can finish precisely on target. It would still have spent part of the gesture telling the reader the wrong thing.
 
 For a bar like this I’d choose the timeline where available and keep the listener for browsers that need it. The browser can own the relationship between scroll position and scale, and the application can stop scheduling those writes. This experiment did not measure compositor presentation, so it cannot tell us which bar reached a physical display first during a long task. That would take frame-by-frame evidence from the display path. For round one, the evidence supports a simpler implementation with matching settled positions; it supplies no smoothness or field INP win. [Fixture, commands and raw runs](https://github.com/nelson-o/nelson-o.github.io/tree/5cd7d4f17323c937128ae77e2825e3126f28dc65/docs/research/261210-scroll-progress)
