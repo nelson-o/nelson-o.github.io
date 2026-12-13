@@ -2,7 +2,7 @@
 title: "Who gets to upgrade the shared build?"
 date: 2026-12-07
 summary: "A report moves from dist/ to reports/. Two teams need the change on different dates. That small move reveals what a shared CI module has promised its callers."
-published: false
+published: true
 translationKey: 261207-shared-build-contract
 tags: [delivery, platform]
 ---
@@ -17,12 +17,36 @@ Open the SDK release check and work backwards. It needs a JSON object with a num
 
 That distinction suggests a small interface. Let the build job take a project directory and a report layout, with two accepted layouts, `dist` and `reports`. Keep `dist` as the default in this revision. The SDK's size limit belongs beside its release check, where someone reviewing a change can see why this SDK is allowed that many bytes. A shared build has little reason to know that number.
 
+## What counts as a byte?
+
+Ask the two teams to sketch a report for a package containing a JavaScript file, a source map and a README. One engineer adds up the lengths of all three files. Another opens the compressed download and checks its size. They can agree on the spelling of the field, write perfectly good JSON and still disagree about whether the patch can ship.
+
+For this example, give the SDK a deliberately small sample. The JavaScript is 900 bytes, the map is 600 and the README is 100. Suppose the reader expects the uncompressed length of the JavaScript that ships, with a limit of 1,000 bytes. It should read 900 and pass. A tool that silently starts including the map now reports 1,500 and blocks the release. Let the sample have a second version, identical except for 101 more bytes of JavaScript. That version should fail the same check. Together they tell a future maintainer something that a schema alone cannot express.
+
+There’s a temptation to solve the disagreement by adding switches for compression, exclusions and rounding. I’d first ask whether anybody will compare the two numbers. If the storefront needs the size of its final download, measuring the finished package in the storefront job lets it answer that question directly. Giving two different quantities the same field name makes the next person to read a dashboard responsible for remembering which is which.
+
 GitLab made CI/CD components and inputs generally available in 17.0 in May 2024. A caller can select a component version, and the component can declare allowed input values and defaults. That gives the maintainer a place to express the two layouts. It still takes a test to establish what lands in each directory. [GitLab 17.0 release notes](https://docs.gitlab.com/releases/17/gitlab-17-0-released/) · [Components](https://docs.gitlab.com/ci/components/) · [Inputs](https://docs.gitlab.com/ci/inputs/)
 
 ## Try the upgrade from each side
 
 For the SDK fixture, start with an empty workspace and the existing calling configuration. Run the proposed module, then run the SDK's reader against `dist/size.json`. For the storefront fixture, select `reports`, read the new path and inspect the download: the report should be absent from the package. That last check catches an implementation that copies the report to both locations. Both readers would have passed.
 
+## Try a dirty workspace
+
+Once the empty workspace passes, leave yesterday’s successful report in place. Give it an unmistakable value, say seven bytes. Make today’s measurement fail on purpose, then let the real release check try to run. If the log says the SDK came in well below its limit, the path migration has exposed a much older problem. The reader accepted any file at the right address.
+
+One way to make the failure easy to interpret is to give each build a clean output directory, write the measurement to a temporary file and move it into place only when complete. Make the reader depend on the success of that build and pass it the output of that particular run. Simply moving a complete file into place would still leave yesterday’s complete file available after a failure in a reused directory. The stale sample tells you whether you’ve closed that gap.
+
+Then try the reverse mistake. Give the new storefront job a perfectly valid report in the requested location and slip a second copy into the package input. An assertion about the report can still pass. Opening the finished download and looking for the unwanted file exercises the reason the storefront asked for the change in the first place. I’d keep that check with the storefront so it survives the next rewrite of the shared job.
+
 Keep the same permissions in those fixtures that the real callers grant. Writing a file in the build workspace gives this example everything it needs. If a later revision also wants to post a comment on a pull request, let the caller decide whether to add that step and grant the necessary permission. GitHub Actions makes one part of this boundary explicit: a reusable workflow can retain or reduce the caller's `GITHUB_TOKEN` permissions, but cannot increase them. [GitHub’s reusable workflow reference](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)
+
+## What the reviewer should see on Friday
+
+A useful upgrade proposal would put the old and new file lists side by side and circle the one file that leaves the download. The reviewer can open the report in its new home and compare the measured value against the same sample from the previous revision. If the value changes, the review now has a separate question to resolve. It’s hard to tell whether the SDK is still compatible when the measuring rule changes in the same breath as the destination.
+
+There’s also a release between the two Fridays. Suppose the SDK needs another patch while the storefront is already using the new path. I’d want to see that patch built against the revision the SDK actually selected. A passing run on the newest shared job answers a different question. Keeping both references visible buys the teams a practical way to reproduce each other’s results.
+
+Finally, ask who will notice the last use of the default. A search for the word dist will miss every consumer that omitted the option. Inspect the resolved configuration of the remaining callers and run one upgrade trial with the old behavior unavailable. If a project still relies on it, name the project and the person who can move its reader. That gives the maintainer a concrete reason to keep the compatibility code for another release.
 
 Once the fixtures pass, the storefront can review two changes together: its reference to the tested module revision and its choice of `reports`. The SDK can keep its existing reference through the patch release. If the storefront finds a packaging problem, reverting its own reference and layout choice restores the previous arrangement without moving the SDK. Only when the SDK has migrated is there a reason to discuss removing the old layout. The teams can share the implementation and still choose different Fridays.
