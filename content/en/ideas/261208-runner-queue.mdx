@@ -2,7 +2,7 @@
 title: "What was the runner doing for those sixteen minutes?"
 date: 2026-12-08
 summary: "Follow one revision from push to result. Its ten-minute check can take twenty-six minutes to answer, even when the runner is working exactly as expected."
-published: false
+published: true
 translationKey: 261208-runner-queue
 tags: [delivery, platform]
 ---
@@ -13,10 +13,36 @@ If the runner takes jobs in arrival order, the first test finishes at minute ten
 
 Now suppose only the current revision needs a result. When the second arrives, stop the first check and give its slot to the second. Do the same when yours arrives. Assuming cancellation and handoff are instantaneous, you start at minute four and finish at fourteen. You wait ten minutes for exactly the same test. Across the three revisions the runner was occupied for two plus two plus ten minutes, or **14 runner-minutes**, down from 30. Those first four minutes still count. And if the runner is a machine you pay for all day, freeing sixteen minutes makes room for other work without telling you anything about the change in your bill.
 
+## What would a second slot buy?
+
+Keep all three checks and put a second runner beside the first. The opening revision starts at zero, the second at two. When yours arrives at four, both slots are taken. The first opens at ten, so you wait six minutes, run for ten and get your answer at twenty. That’s sixteen minutes from your push. The runners still spend thirty minutes on checks between them. Before paying for the second runner, I’d ask which of those three results anyone will actually read.
+
+There’s an interesting middle ground for teams reluctant to interrupt a running process. Let the first job finish, but replace the waiting second revision with yours. At minute ten the runner takes your check and finishes at twenty. You get exactly the same feedback time as with two slots, using twenty occupied minutes on one. You’ve given up the second answer. If somebody is still investigating that revision, the two options suddenly look quite different.
+
+This is why I’d bring the reviewer into the conversation. Imagine that the second push is a proposed fix for a flaky test and the third backs it out. The author might genuinely want a result on the middle revision. A separate, explicitly requested investigation can preserve that result without forcing every routine edit on every branch to wait for its ancestors.
+
 ## Which work can you leave unfinished?
 
-Before changing the queue, stop a trial run halfway through and ask what survives. A half-written report in a disposable checkout can go away with it. A package that has already been published, a database migration or a deployment that has updated half the hosts is a different matter. A newer commit does nothing to repair that state. Keep those jobs outside this cancellation policy. Also check who needs the old result: if every revision must have its own completed record, the premise of the example no longer holds.
+Before changing the queue, stop a trial run halfway through and ask what survives. A half-written report in a disposable checkout can go away with it. A package that has already been published, a database migration or a deployment that has updated half the hosts is a different matter. A newer commit does nothing to repair that state. Keep those jobs outside this cancellation policy. Also check who needs the old result. If every revision must have its own completed record, the premise of the example no longer holds.
 
-GitLab gives that distinction a concrete setting. With `workflow:auto_cancel:on_new_commit` set to `interruptible`, a new commit on the same branch cancels only jobs marked `interruptible: true`. The default policy, `conservative`, allows the redundant pipeline to be canceled only while no non-interruptible job has started. Choose the policy and the eligible jobs together. [GitLab workflow reference](https://docs.gitlab.com/ci/yaml/#workflowauto_cancelon_new_commit)
+## When does the runner actually become available?
+
+A cancellation request has a timestamp. So does the moment the next job starts. Try writing those two times next to each other before giving the scheduler credit for the whole gap. In the original example, suppose a running check takes one minute to release its slot after a stop request. The first gets the signal at two and exits at three. The second starts at three, gets its signal at four and exits at five. You finish at fifteen. That’s eleven minutes of waiting and running for you, and fifteen occupied minutes altogether, assuming cleanup ties up the slot the whole time.
+
+The interesting case comes when another revision arrives during cleanup. If the queue already contains a newer replacement, starting the one you meant to run a minute ago just creates another process to stop. Look at the pending jobs again when the slot becomes free. A log with only the cancellation time would have hidden the distinction between waiting for cleanup and waiting for a job nobody wanted anymore.
+
+I’d test that policy with a check that leaves an unmistakable temporary file and takes a little time to exit. Submit a replacement while it’s stopping. The next run should start in its own clean directory and its status should identify the new revision. Then deliver a delayed result from the old run. If that late result can turn the new revision green, the priority issue is how results are associated with revisions.
+
+Once you know which checks you can safely stop, you can tell GitLab how to handle a new push. With `workflow:auto_cancel:on_new_commit` set to `interruptible`, a new pipeline for a later commit on the same branch cancels only jobs marked `interruptible: true`. The default policy, `conservative`, allows the redundant pipeline to be canceled only while no non-interruptible job has started. Choose the policy and the eligible jobs together. [GitLab workflow reference](https://docs.gitlab.com/ci/yaml/#workflowauto_cancelon_new_commit)
+
+Try reversing the order, too. Let the old check finish just before the request to cancel it arrives. Open the review page while the new check is still waiting. You should see a pass on the old commit and a pending check on the new one. If the page just says “passed,” which revision would a reviewer think it was safe to merge?
+
+## Look for the waits that disappeared from the report
+
+Pick a real review from the busiest hour and find the exact commit the reviewer opened. Imagine that its first attempt died while preparing the checkout. A retry started five minutes later and passed in ten. A chart of successful runs credits the job with ten minutes. The reviewer sat through the failed start and the retry delay as well. Keep the original push as the starting point across attempts.
+
+There’s a similar trap at the other end. Suppose a branch changes every eight minutes and every check needs ten uninterrupted minutes. An aggressive cancellation policy can leave the reviewer without a single completed answer until the author takes a break. Plot the age of the last useful result alongside the wait for the latest revision. If the age keeps growing, agree on a revision to let through, or put a shorter check first that can answer a useful question between edits.
+
+These are choices about what the team wants to learn. A quick syntax failure can save an author a second trip through review. A reviewer waiting for a compatibility test still needs that test to finish. Name the answer before comparing the two queues, or the easiest way to improve the chart will be to count an earlier, less useful signal.
 
 Before buying another runner, take a few busy branches and line up each push, job start, cancellation and finish by commit. How long did the revision that actually got reviewed wait for its result? How much of its queue time was occupied by obsolete checks you could safely stop? If most of the wait was behind work that still needed to finish, extra capacity deserves a closer look. If the queue was already empty and the test itself took ten minutes, a second slot would still leave you waiting those ten minutes. [GitLab’s guide to pipeline efficiency](https://docs.gitlab.com/ci/pipelines/pipeline_efficiency/)
