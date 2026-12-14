@@ -1,0 +1,142 @@
+{
+  "metadata": {
+    "started": "2026-12-14T09:12:35.889Z",
+    "product": "Chrome/156.0.8078.149",
+    "revision": "@9f3bdf990179fe1c34dbeb23fef51d8b854c6410",
+    "jsVersion": "15.6.75.103",
+    "digest": "694181a5c37e85e61eda9bf8d6ca7c36e4eeb9a925a60b2aaaf8901b4a799332",
+    "driver": "v24.19.0",
+    "script": "5a1976facbab97e778a8b226f0b8e8f9c493bc76f6bcddd6b04cb099df8bdb3e",
+    "test262Revision": "e4a5a93b463b02653ce963c58c9fabbfaec528d3"
+  },
+  "test262": {
+    "trailing-garbage.js/default": {
+      "passed": false,
+      "error": "SyntaxError: Found a character that cannot be part of a valid base64 string.",
+      "input": "aaaa#",
+      "handling": "loose"
+    },
+    "trailing-garbage.js/strict": {
+      "passed": false,
+      "error": "SyntaxError: Found a character that cannot be part of a valid base64 string."
+    },
+    "trailing-garbage-empty.js/default": {
+      "passed": true
+    },
+    "trailing-garbage-empty.js/strict": {
+      "passed": true
+    }
+  },
+  "blobs": [
+    {
+      "text": "AP+AQUI=",
+      "read": 8,
+      "written": 5,
+      "backing": [
+        204,
+        0,
+        255,
+        128,
+        65,
+        66,
+        204,
+        204,
+        204
+      ],
+      "allocated": {
+        "size": 5,
+        "bytes": [
+          0,
+          255,
+          128,
+          65,
+          66
+        ]
+      },
+      "reused": {
+        "size": 5,
+        "bytes": [
+          0,
+          255,
+          128,
+          65,
+          66
+        ]
+      }
+    },
+    {
+      "text": "eHk=",
+      "read": 4,
+      "written": 2,
+      "backing": [
+        204,
+        120,
+        121,
+        128,
+        65,
+        66,
+        204,
+        204,
+        204
+      ],
+      "allocated": {
+        "size": 2,
+        "bytes": [
+          120,
+          121
+        ]
+      },
+      "reused": {
+        "size": 2,
+        "bytes": [
+          120,
+          121
+        ]
+      }
+    }
+  ],
+  "rows": [
+    {"input":"QUJD","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"read":4,"written":3},"bytes":[65,66,67],"matchesPrediction":true},
+    {"input":"QUJD","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"read":4,"written":3},"bytes":[65,66,67],"matchesPrediction":true},
+    {"input":"QUJD","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"read":4,"written":3},"bytes":[65,66,67],"matchesPrediction":true},
+    {"input":"QUJDREVG","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"read":4,"written":3},"bytes":[65,66,67],"matchesPrediction":true},
+    {"input":"QUJDREVG","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"read":4,"written":3},"bytes":[65,66,67],"matchesPrediction":true},
+    {"input":"QUJDREVG","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"read":4,"written":3},"bytes":[65,66,67],"matchesPrediction":true},
+    {"input":"QUJDREVG!","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"read":4,"written":3},"bytes":[65,66,67],"matchesPrediction":true},
+    {"input":"QUJDREVG!","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"read":4,"written":3},"bytes":[65,66,67],"matchesPrediction":true},
+    {"input":"QUJDREVG!","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"read":4,"written":3},"bytes":[65,66,67],"matchesPrediction":true},
+    {"input":"QUJD!","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"error":"SyntaxError"},"bytes":[65,66,67],"matchesPrediction":false},
+    {"input":"QUJD!","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"error":"SyntaxError"},"bytes":[65,66,67],"matchesPrediction":false},
+    {"input":"QUJD!","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"error":"SyntaxError"},"bytes":[65,66,67],"matchesPrediction":false},
+    {"input":"QUJD!!!!","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"error":"SyntaxError"},"bytes":[65,66,67],"matchesPrediction":false},
+    {"input":"QUJD!!!!","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"error":"SyntaxError"},"bytes":[65,66,67],"matchesPrediction":false},
+    {"input":"QUJD!!!!","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"error":"SyntaxError"},"bytes":[65,66,67],"matchesPrediction":false},
+    {"input":"QUJD!!!!","capacity":4,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"error":"SyntaxError"},"bytes":[65,66,67,204],"matchesPrediction":true},
+    {"input":"QUJD!!!!","capacity":4,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"error":"SyntaxError"},"bytes":[65,66,67,204],"matchesPrediction":true},
+    {"input":"QUJD!!!!","capacity":4,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"error":"SyntaxError"},"bytes":[65,66,67,204],"matchesPrediction":true},
+    {"input":"QUJD!!!!","capacity":6,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"error":"SyntaxError"},"bytes":[65,66,67,204,204,204],"matchesPrediction":true},
+    {"input":"QUJD!!!!","capacity":6,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"error":"SyntaxError"},"bytes":[65,66,67,204,204,204],"matchesPrediction":true},
+    {"input":"QUJD!!!!","capacity":6,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"error":"SyntaxError"},"bytes":[65,66,67,204,204,204],"matchesPrediction":true},
+    {"input":"!","capacity":0,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"read":0,"written":0},"bytes":[],"matchesPrediction":true},
+    {"input":"!","capacity":0,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"read":0,"written":0},"bytes":[],"matchesPrediction":true},
+    {"input":"!","capacity":0,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"read":0,"written":0},"bytes":[],"matchesPrediction":true},
+    {"input":"aaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"error":"SyntaxError"},"bytes":[105,166,154],"matchesPrediction":false},
+    {"input":"aaaaaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"read":4,"written":3},"bytes":[105,166,154],"matchesPrediction":true},
+    {"input":"aaaaaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"read":4,"written":3},"bytes":[105,166,154],"matchesPrediction":true},
+    {"input":"aaaaaaaa#","capacity":3,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"read":4,"written":3},"bytes":[105,166,154],"matchesPrediction":true},
+    {"input":"QUJD!","capacity":4,"alphabet":"base64","lastChunkHandling":"loose","outcome":{"error":"SyntaxError"},"bytes":[65,66,67,204],"matchesPrediction":true},
+    {"input":"QUJD!","capacity":4,"alphabet":"base64","lastChunkHandling":"strict","outcome":{"error":"SyntaxError"},"bytes":[65,66,67,204],"matchesPrediction":true},
+    {"input":"QUJD!","capacity":4,"alphabet":"base64","lastChunkHandling":"stop-before-partial","outcome":{"error":"SyntaxError"},"bytes":[65,66,67,204],"matchesPrediction":true}
+  ]
+}
