@@ -1,0 +1,109 @@
+---
+title: "緩衝區滿了，這筆 Base64 就讀完了嗎？"
+date: 2026-12-15
+summary: "Web API 實測第二回。從五個字元看 setFromBase64 何時停下來，再量重用陣列能省多少時間，看看下一筆資料寫進來後，第一個 Blob 還留著什麼。"
+published: false
+translationKey: 261215-base64-boundary
+tags: [web-infra, platform]
+series: web-api-benchmarks
+---
+
+假設你在瀏覽器裡做了一個匯入功能。檔案一行一筆，每行先寫解碼後的長度，再放一段 Base64。第一行說有三個位元組，解碼器也剛好寫了三個，讀出來是 `ABC`。這一筆可以存了嗎？
+
+得先知道那一行到底寫了什麼。`QUJD` 會解出這三個位元組，`QUJDREVG` 的開頭也一樣，可是後者其實有六個。再試試 `QUJD!`。最後的驚嘆號不合法，即使程式接到例外，打開陣列看，裡面還是可能躺著 `ABC`。
+
+這次想量的是，反覆使用同一塊記憶體到底能省多少時間。不過，得先把匯入程式交出去的東西說清楚。解碼器說它做完了，究竟是填滿了手上的空間，還是已經讀完這一行？
+
+## 多留一個位元組，結果會怎樣？
+
+在支援 `Uint8Array.prototype.setFromBase64` 的瀏覽器主控台貼上這段程式。陣列先填入 204，等一下就能看出哪些位置沒動過。
+
+```js
+for (const [input, capacity] of [
+  ["QUJD!", 3], ["QUJD!", 4],
+  ["QUJDREVG", 3], ["QUJDREVG!", 3]
+]) {
+  const out = new Uint8Array(capacity).fill(0xcc);
+  const options = { alphabet: "base64", lastChunkHandling: "strict" };
+  try {
+    const result = out.setFromBase64(input, options);
+    console.log(input, capacity, result, [...out]);
+  } catch (error) {
+    console.log(input, capacity, error.name, [...out]);
+  }
+}
+```
+
+2026 年 12 月 14 日，在無頭模式的 Chromium 156.0.8078.149（V8 15.6.75.103）裡，前兩次都拋出 `SyntaxError`。陣列分別留下 `[65, 66, 67]` 和 `[65, 66, 67, 204]`。對照 [ECMAScript 2026 的解碼演算法](https://tc39.es/ecma262/2026/multipage/indexed-collections.html#sec-frombase64)，只有第二次符合預期。
+
+差別就出在多留的那一格。讀到第四個 Base64 字元時，剛好湊齊一組，解出三個位元組。這時如果已經寫滿，規格要求直接回傳 `{ read: 4, written: 3 }`。還有空間才會繼續讀到驚嘆號。[寫入陣列的步驟](https://tc39.es/ecma262/2026/multipage/indexed-collections.html#sec-uint8array.prototype.setfrombase64)會先把前面解好的部分複製進去，再拋出例外。這時拿不到回傳物件，卻已經改動了陣列。
+
+最後兩次更能說明為什麼光靠 `try…catch` 不夠。兩次都回報讀了四個字元、寫了三個位元組。一行後面還有合法資料，另一行末尾多了個不合法的字元。兩行都沒讀完。即使所有引擎明天就照規格執行，匯入程式還是得決定，沒讀到的部分該怎麼辦。
+
+## 這個邊界早就有測試
+
+2025 年 10 月，[Test262 加入了這組測試](https://github.com/tc39/test262/pull/4605)。[測試原始碼](https://github.com/tc39/test262/blob/e4a5a93b463b02653ce963c58c9fabbfaec528d3/test/built-ins/Uint8Array/prototype/setFromBase64/trailing-garbage.js)準備了一個三個位元組的陣列，餵入 `aaaa#` 和幾個更長的字串，逐一核對讀取量、寫入量和三個位元組的值。跟 `QUJD!` 一樣，第一組剛好填滿，下一個字元就不合法。
+
+獨立執行的 SpiderMonkey 140.17.0 命令列工具通過了測試。Chromium 151.0.7922.173、156.0.8078.149，以及 Bun 1.3.2、1.4.5 都沒通過。兩版 Bun 用的都是 JavaScriptCore。另拿五個字元的例子，把解碼選項換成 `loose`、`strict`、`stop-before-partial`，結果仍然分成這兩邊。
+
+[WebKit 這個版本的預期結果檔](https://chromium.googlesource.com/external/github.com/WebKit/webkit/+/e34ff35ba2aa7188004c6e2c546f09d356c2a9f3/JSTests/test262/expectations.yaml#586)也記載了這項測試會拋出 SyntaxError。這是原始碼裡的紀錄。這次沒有原生 Safari 可用，Firefox ESR 153.9.0 在 Linux 沙箱裡也沒載入測試頁，能確認的只有 SpiderMonkey 命令列工具的行為。
+
+## 什麼時候可以拿這塊空間來寫下一筆？
+
+匯入之前，我會先訂一個大小上限，檢查每行宣告的長度。假設呼叫端已經做好這一步，也準備了足夠的私用暫存空間，每行必須是一筆完整的資料，需要補齊時得有正確的填補字元。那麼，程式可以在這裡才把結果交出去。
+
+```js
+function decodeRecord(text, expected, scratch) {
+  const { read, written } = scratch.setFromBase64(text, {
+    alphabet: "base64",
+    lastChunkHandling: "strict"
+  });
+  if (read !== text.length || written !== expected) {
+    throw new RangeError("Incomplete record");
+  }
+  return new Blob([scratch.subarray(0, written)]);
+}
+```
+
+一旦拋出例外，就捨棄這次的結果。順利回傳時，`read` 用來核對輸入的字元數，`written` 則核對輸出的位元組數。串流解析器或許可以把剩下的字串留到下一輪。這裡一行就是一筆，直接收下前半段等於悄悄截短資料。還有個小地方容易漏掉，嚴格模式會檢查填補字元和沒用到的位元，仍然允許 ASCII 空白。檔案格式若不准有空白，得另外檢查。
+
+例如把 `QUJDRA==` 最後的 `A` 換成 `B`，用計時那兩個版本的預設選項，兩個字串都解出 `ABCD`。但只有原來的寫法把沒用到的位元全部設為零。改用嚴格模式，把 `QUJDRB==` 解到六個位元組的陣列，寫完 `ABC` 就拋出例外。這也是後面比速度只用合法輸入的原因。
+
+為什麼傳給 `Blob` 前還要取出一段？在 Chromium 156 裡，我先把 `AP+AQUI=` 解到一個長度為七的位元組檢視，建立第一個 Blob，再把 `eHk=` 解到同一個位置。兩次都做完才去讀兩個 Blob。第一個仍是十六進位的 `00 ff 80 41 42`，第二個只有 `78 79`。回頭看暫存區，後面三格還留著上一筆的 `80 41 42`。
+
+每次配置新陣列，做出來的兩個 Blob 也逐位元組相同。[File API](https://www.w3.org/TR/FileAPI/#constructorBlob) 規定建構時會複製傳入範圍的內容。把整個檢視傳進去，連舊資料也會一起保存。要是省掉 Blob，直接把 `subarray` 傳出去，下一次寫入又會改到上一個使用者手上的資料。
+
+## 把同樣的工作放上計時器
+
+計時只涵蓋解碼，環境是同一台 Debian 13 x64 主機上的無頭 Chromium 151.0.7922.173 和 Bun 1.3.2。其他版本只驗證行為。計時用的是合法的標準 Base64 和預設選項，前面的嚴格模式測試、建立 Blob 都沒有算進去。
+
+[`atob`](https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob) 會回傳二進位字串。要交出一樣的結果，還得用迴圈把每個字元的編碼值寫進位元組陣列。第一組比較每次都配置新陣列的兩種寫法，第二組都寫入現成的陣列。`setFromBase64` 每次都核對兩個計數。重用陣列仍可能產生其他暫存物件。
+
+每個大小輪流使用四份可重建的資料。計時前先把 48 種方法與輸入組合都跑過，逐一比對原始位元組，也檢查暫存區兩側的保護值。暖身兩次後跑 16 輪，打亂資料大小的順序，讓每種方法出現在各個順位的次數相同。每批從不同位置取值累加，核對總和。接著另開程序再測一遍。
+
+下表是第一次測量的結果。先把每批時間換算成每次解碼的平均微秒數，再取 16 輪的中位數。先讀左邊兩欄的新陣列，再比較右邊兩欄的重用情況。
+
+| 環境 | 位元組 | 新配置 · atob | fromBase64 | 重用 · atob | setFromBase64 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium | 64 | 0.358 | 0.626 | 0.299 | 0.172 |
+| Chromium | 4,097 | 14.264 | 3.162 | 9.814 | 0.305 |
+| Chromium | 262,143 | 876.563 | 146.094 | 684.375 | 10.156 |
+| Bun | 64 | 0.150 | 0.081 | 0.110 | 0.083 |
+| Bun | 4,097 | 6.325 | 1.119 | 4.555 | 0.222 |
+| Bun | 262,143 | 386.312 | 44.512 | 286.534 | 9.778 |
+
+看 Chromium 的第一批 64 位元組資料就很有意思。跑 131,072 次，`fromBase64` 花了 94.0 毫秒，`atob` 加上配置和複製花了 45.1 毫秒。換成重用陣列，順序反過來了，直接寫入花了 36.1 毫秒，複製迴圈花了 40.7 毫秒。兩次測量合計 32 輪，每一輪的方向都一樣。第二次測量中，新陣列這一組的中位數分別是 0.735 和 0.364 微秒。Bun 在這個大小上，兩組都是型別陣列的方法比較快。
+
+換成另外兩種較大的輸入，兩個環境也都是型別陣列方法的中位數較低。不過，Bun 第一次解 262,143 位元組時，`fromBase64` 各批換算下來，平均每次從 34.7 到 686.6 微秒都有。Chromium 最短的一整批只跑了 1.2 毫秒。計時精度和共用主機的波動都得考慮進去，這些數字無法單獨解釋垃圾回收的影響，也推算不出整份檔案要匯入多久。
+
+## 回到第一行
+
+如果下一個元件得留著這筆資料，我會先限制大小，用嚴格模式的 `Uint8Array.fromBase64` 解完整筆，再核對長度。要是解析器能在下一次寫入前用完資料，或原本就要產生一份快照，才值得試重用暫存區。若時間都花在建立 Blob 或存檔，下一輪就該連這兩步一起量。
+
+[測試程式和 768 批原始數據](https://github.com/nelson-o/nelson-o.github.io/tree/873d76434a3915ccafac36163f2a07cd80b676a1/docs/research/261214-base64)附有重跑指令。要先核對兩次測量的中位數，可以在儲存庫根目錄執行下面兩行 Node 指令。[容量邊界與 Blob 測試](https://github.com/nelson-o/nelson-o.github.io/tree/873d76434a3915ccafac36163f2a07cd80b676a1/docs/research/261214-base64/capacity)可以獨立執行，想確認那個驚嘆號的影響，不必等計時跑完。
+
+```sh
+dir=docs/research/261214-base64
+node "$dir/summary.mjs"
+node "$dir/summary.mjs" "$dir/replay"
+```
