@@ -12,6 +12,8 @@
 }
 .start:hover { text-decoration: underline; text-underline-offset: .25em; }
 .start:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+/* Leave room for the 2px focus outline, 4px offset and fractional scroll rounding. */
+.start, .steps a { scroll-margin-block: 7px; }
 .steps { list-style: none; margin: 0; padding: 0; }
 .steps li { min-width: 0; padding-top: 1.5rem; }
 .part {
