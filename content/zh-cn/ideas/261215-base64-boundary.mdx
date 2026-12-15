@@ -1,0 +1,111 @@
+---
+title: "缓冲区写满了，这条 Base64 就读完了吗？"
+date: 2026-12-15
+summary: "Web API 实测第二期。从五个字符入手，看看 setFromBase64 读到了哪里，再测复用数组的收益，检查下一条数据写入后第一个 Blob 的内容。"
+published: false
+translationKey: 261215-base64-boundary
+tags: [web-infra, platform]
+series: web-api-benchmarks
+---
+
+假设要在浏览器里做一个文件导入功能。文件每行一条记录，开头写着解码后的字节数，后面跟着一段 Base64。第一行标了三个字节。解码器正好写入三个字节，读出来是 `ABC`。这条记录可以入库了吗？
+
+得看看原文。`QUJD` 解出来确实是这三个字节，可 `QUJDREVG` 的开头也一样，整条解完却有六个字节。再把输入换成 `QUJD!`。末尾的感叹号是非法字符，即使代码捕获了异常，数组里也可能已经有了 `ABC`。
+
+这次原本想量一量，反复往同一个数组里写能节省多少时间。真要把这段代码用在导入功能里，得先回答一个更具体的问题。程序凭什么认定这一行已经读完，可以把结果交给下一个环节了？
+
+## 给它多留一个字节
+
+在支持 `Uint8Array.prototype.setFromBase64` 的浏览器控制台运行下面的代码。先把数组填成 204，便于看清哪些位置没被改写。
+
+```js
+for (const [input, capacity] of [
+  ["QUJD!", 3], ["QUJD!", 4],
+  ["QUJDREVG", 3], ["QUJDREVG!", 3]
+]) {
+  const out = new Uint8Array(capacity).fill(0xcc);
+  const options = { alphabet: "base64", lastChunkHandling: "strict" };
+  try {
+    const result = out.setFromBase64(input, options);
+    console.log(input, capacity, result, [...out]);
+  } catch (error) {
+    console.log(input, capacity, error.name, [...out]);
+  }
+}
+```
+
+2026 年 12 月 14 日，我在无头模式的 Chromium 156.0.8078.149（V8 15.6.75.103）里跑了这段代码。前两次调用都抛出了 `SyntaxError`，数组里分别留下 `[65, 66, 67]` 和 `[65, 66, 67, 204]`。按 [ECMAScript 2026 的解码步骤](https://tc39.es/ecma262/2026/multipage/indexed-collections.html#sec-frombase64)推一遍，只有第二次应该报错。
+
+关键在于多出来的那一格。读够四个 Base64 字符就凑齐了一组，可以解出三个字节。这时如果数组恰好写满，算法就该返回 `{ read: 4, written: 3 }`。还有余量才会继续读到感叹号。[写入数组的步骤](https://tc39.es/ecma262/2026/multipage/indexed-collections.html#sec-uint8array.prototype.setfrombase64)会先复制已经解出的前缀，再抛出异常。调用方拿不到记录读写量的返回值，数组却已经变了。
+
+最后两次调用更值得留意。两次都返回读了四个字符、写了三个字节。一个字符串还有合法数据没读，另一个字符串末尾甚至还有非法字符。哪怕明天所有引擎的行为都和规范一致，单靠捕获异常也发现不了这两条记录没读完。
+
+## 这个边界已经有现成的测试
+
+2025 年 10 月，[Test262 加入了一组用例](https://github.com/tc39/test262/pull/4605)。[测试文件](https://github.com/tc39/test262/blob/e4a5a93b463b02653ce963c58c9fabbfaec528d3/test/built-ins/Uint8Array/prototype/setFromBase64/trailing-garbage.js)里有个长度为三的字节数组，输入是 `aaaa#` 和几个更长的字符串。测试会检查读取量、写入量以及每个字节的值。跟 `QUJD!` 一样，前四个字符恰好填满数组，紧接着就是非法字符。
+
+独立运行的 SpiderMonkey 140.17.0 命令行工具通过了这项测试。Chromium 151.0.7922.173 和 156.0.8078.149、Bun 1.3.2 和 1.4.5 都没通过。两个版本的 Bun 用的都是 JavaScriptCore。单独测试那五个字符时，依次把解码选项设成 `loose`、`strict` 和 `stop-before-partial`，结果依然分成这两组。
+
+[WebKit 这个版本的预期结果文件](https://chromium.googlesource.com/external/github.com/WebKit/webkit/+/e34ff35ba2aa7188004c6e2c546f09d356c2a9f3/JSTests/test262/expectations.yaml#586)里也记着这项测试会抛出 SyntaxError。这是从源码里查到的记录。当前环境没有原生 Safari，Firefox ESR 153.9.0 在 Linux 沙箱里也没能加载测试页。SpiderMonkey 命令行工具的结果只能说明它自己的表现。
+
+## 什么时候可以覆盖上一条记录？
+
+我会给导入程序单独设一个大小上限，先检查每行声明的长度。假定调用方已经做完这一步，准备了足够大的私有缓冲区，并要求每行包含一条完整的数据，该有的填充符也必须齐全。下面这段代码决定什么时候把结果交出去。
+
+```js
+function decodeRecord(text, expected, scratch) {
+  const { read, written } = scratch.setFromBase64(text, {
+    alphabet: "base64",
+    lastChunkHandling: "strict"
+  });
+  if (read !== text.length || written !== expected) {
+    throw new RangeError("Incomplete record");
+  }
+  return new Blob([scratch.subarray(0, written)]);
+}
+```
+
+一旦出现异常，就丢弃这次的解码结果。正常返回时，用 `read` 核对输入的字符数，用 `written` 核对输出的字节数。如果是在解析数据流，没读完的部分可以留到下一轮。这里一行就是一条记录，收下前半截相当于悄悄截断了数据。还要注意，严格模式会检查填充符和未使用的位，但依然接受 ASCII 空白字符。文件格式如果禁止空白，就得另行检查。
+
+比如把 `QUJDRA==` 最后的 `A` 换成 `B`。在参与计时的两个版本里，用默认选项都能解出 `ABCD`，可只有原来的写法把没用到的位全部置零。用严格模式把 `QUJDRB==` 解码到六字节的数组里，刚写完 `ABC` 就抛出了异常。这也是后面比速度只用合法输入的原因。
+
+传给 `Blob` 之前，为什么还要特意截取一段视图？在 Chromium 156 里，我先把 `AP+AQUI=` 解码到一个七字节的视图里，创建第一个 Blob，再把 `eHk=` 解码到同一块地方，创建第二个 Blob。等两次写入都完成了，才去读这两个对象。
+
+第一个 Blob 仍然是十六进制的 `00 ff 80 41 42`，第二个只有 `78 79`。再看缓冲区，这两个字节后面还有上一条记录留下的 `80 41 42`。换成每次都分配新数组，得到的两个 Blob 分别和前面的一字节不差。
+
+[File API](https://www.w3.org/TR/FileAPI/#constructorBlob) 规定，构造 Blob 时要复制传入范围内的字节。把整个视图传进去，旧数据也会原样留下。要是只返回截短了的视图，省掉创建 Blob 这一步，下一次写入又会改变上一个调用方手里的内容。
+
+## 先让两种写法交出相同的结果
+
+计时用的是同一台 Debian 13 x64 主机上的无头 Chromium 151.0.7922.173 和 Bun 1.3.2，其他版本只检查行为。输入都是使用标准字符集的合法 Base64，解码选项保持默认值。前面讲的严格模式检查和创建 Blob 都在计时范围之外。
+
+[`atob`](https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob) 返回一个二进制字符串。为了交出同样的字节数组，对照组还要循环取出每个字符的编码值，写入数组。第一组的两种写法每次都新建数组，第二组都往已有数组里写。`setFromBase64` 每次调用都核对两个计数。复用数组仍然可能产生其他临时对象。
+
+每个大小准备四份可复现的数据，轮流使用。计时前，先让全部 48 种方法和输入的组合逐字节还原原始数据，再确认缓冲区两侧的保护值完好。预热两次后测 16 轮，打乱数据大小的顺序，保证每种方法出现在各个位置的次数一样。每批从不同位置读取字节并累加，核对总和。随后启动新进程，把整套测量再跑一遍。
+
+下表取第一次测量的数据。每批先算出单次解码的平均耗时，再取 16 轮的中位数，单位是微秒。先对比左边两列的新数组，再对比右边两列的复用结果。
+
+| 环境 | 字节数 | 新建 · atob | fromBase64 | 复用 · atob | setFromBase64 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium | 64 | 0.358 | 0.626 | 0.299 | 0.172 |
+| Chromium | 4,097 | 14.264 | 3.162 | 9.814 | 0.305 |
+| Chromium | 262,143 | 876.563 | 146.094 | 684.375 | 10.156 |
+| Bun | 64 | 0.150 | 0.081 | 0.110 | 0.083 |
+| Bun | 4,097 | 6.325 | 1.119 | 4.555 | 0.222 |
+| Bun | 262,143 | 386.312 | 44.512 | 286.534 | 9.778 |
+
+看 Chromium 第一批 64 字节的数据。执行 131,072 次，`fromBase64` 用了 94.0 毫秒，`atob` 加上新建数组和复制用了 45.1 毫秒。复用数组后，快慢反了过来。直接写入用了 36.1 毫秒，复制循环用了 40.7 毫秒。两次测量共 32 轮，每轮结果的方向都一样。第二次测量中，新建数组这一组的中位数分别是 0.735 和 0.364 微秒。Bun 在这个大小上，两组都是类型化数组的方法更快。
+
+换成另外两种更大的输入，两个环境里也都是类型化数组方法的中位数更低。但中位数会把很慢的一批藏起来。Bun 第一次测量 262,143 字节时，`fromBase64` 的各批平均耗时从每次 34.7 微秒到 686.6 微秒都有。Chromium 最短的一整批只花了 1.2 毫秒。计时器精度和共享主机上的负载波动都可能影响结果。凭这些数据没法单独判断垃圾回收的影响，也推算不出导入整个文件要多久。
+
+## 回到第一条记录
+
+如果后续组件要一直持有数据，我会先限制输入大小，用严格模式的 `Uint8Array.fromBase64` 解完整条记录，再检查长度。要是解析器能在下次写入前用完数据，或者交给下游时本来就要留一份快照，我才会考虑复用缓冲区。如果主要时间花在创建 Blob 或写入存储上，下一轮就该把这些步骤也算进去。
+
+[测试代码和全部 768 批原始数据](https://github.com/nelson-o/nelson-o.github.io/tree/873d76434a3915ccafac36163f2a07cd80b676a1/docs/research/261214-base64)里有重新测量的步骤。在仓库根目录执行下面的命令，可以直接复核两次测量的中位数。[容量边界和 Blob 测试](https://github.com/nelson-o/nelson-o.github.io/tree/873d76434a3915ccafac36163f2a07cd80b676a1/docs/research/261214-base64/capacity)能单独运行，只想弄清楚那个感叹号会怎样，不用等性能测试跑完。
+
+```sh
+dir=docs/research/261214-base64
+node "$dir/summary.mjs"
+node "$dir/summary.mjs" "$dir/replay"
+```

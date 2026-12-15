@@ -1,0 +1,107 @@
+---
+title: "The buffer is full. Did we decode the whole message?"
+date: 2026-12-15
+summary: "Round 2 follows five characters through Uint8Array.setFromBase64, then measures when reusing a destination pays off and checks what a Blob keeps."
+published: false
+translationKey: 261215-base64-boundary
+tags: [web-infra, platform]
+series: web-api-benchmarks
+---
+
+Imagine a browser importing a file one record at a time. Each line contains a length and a Base64 string. The first record says to expect three bytes. The decoder writes exactly three, and they spell `ABC`. Would you save it?
+
+It depends which line you read. `QUJD` gives you those bytes. So does the beginning of `QUJDREVG`, which encodes six. Now try `QUJD!`. The exclamation mark is invalid, but the first three bytes can still be sitting in your array when the call throws.
+
+That makes this a useful question to settle before trying to speed up the importer. What does a successful decode promise, and when can you safely hand the result to someone else?
+
+## Give the decoder one more byte
+
+Paste this into a console with `Uint8Array.prototype.setFromBase64`. The initial value of 204 makes it easy to see which slots the decoder left alone.
+
+```js
+for (const [input, capacity] of [
+  ["QUJD!", 3], ["QUJD!", 4],
+  ["QUJDREVG", 3], ["QUJDREVG!", 3]
+]) {
+  const out = new Uint8Array(capacity).fill(0xcc);
+  const options = { alphabet: "base64", lastChunkHandling: "strict" };
+  try {
+    const result = out.setFromBase64(input, options);
+    console.log(input, capacity, result, [...out]);
+  } catch (error) {
+    console.log(input, capacity, error.name, [...out]);
+  }
+}
+```
+
+On December 14, 2026, headless Chromium 156.0.8078.149 (V8 15.6.75.103) threw `SyntaxError` for the first two calls. The arrays held `[65, 66, 67]` and `[65, 66, 67, 204]`. Only the second throw was what I expected from the [ECMAScript 2026 decoding algorithm](https://tc39.es/ecma262/2026/multipage/indexed-collections.html#sec-frombase64).
+
+Here’s the difference one spare byte makes. Four Base64 characters complete a group and produce three bytes. Once those bytes fill the destination, the algorithm returns `{ read: 4, written: 3 }`. With space left it reaches the exclamation mark. The [setter](https://tc39.es/ecma262/2026/multipage/indexed-collections.html#sec-uint8array.prototype.setfrombase64) copies the good prefix before reporting the error. There’s no count object to inspect when that happens.
+
+The last two calls are the reason I wouldn’t rely on catching an exception. Both returned 4 and 3. One line had more valid data, the other ended with an invalid character, and neither line had been read to the end. Even if every engine agreed tomorrow, the importer would still have to decide what to do with the suffix.
+
+## A test that predates this experiment
+
+In October 2025, [Test262 added a regression test](https://github.com/tc39/test262/pull/4605) for exactly this boundary. The [test file](https://github.com/tc39/test262/blob/e4a5a93b463b02653ce963c58c9fabbfaec528d3/test/built-ins/Uint8Array/prototype/setFromBase64/trailing-garbage.js) uses `aaaa#` and several longer inputs with a three-byte destination. It checks the counts and all three bytes. The first invalid character comes immediately after a complete group, just as it does in `QUJD!`.
+
+The test passed in the standalone SpiderMonkey 140.17.0 shell. It failed in Chromium 151.0.7922.173 and 156.0.8078.149 and in Bun 1.3.2 and 1.4.5. Both Bun releases use JavaScriptCore. Switching the decoder between `loose`, `strict` and `stop-before-partial` left the split intact in the separate five-character probe. [WebKit’s pinned expectations](https://chromium.googlesource.com/external/github.com/WebKit/webkit/+/e34ff35ba2aa7188004c6e2c546f09d356c2a9f3/JSTests/test262/expectations.yaml#586) also list a SyntaxError for this test. That’s a record in the source tree. Native Safari was unavailable, and Firefox ESR 153.9.0 couldn’t load the test page in this Linux sandbox. The shell result covers the shell alone.
+
+## When can the next record overwrite the first?
+
+For the importer I’d treat the stated length as a value to check against a separate size limit before decoding. Suppose the caller has already checked that length, supplied enough private scratch space and decided each line must contain one complete message, with padding wherever the encoding calls for it. This is the point where I’d let bytes leave the decoder.
+
+```js
+function decodeRecord(text, expected, scratch) {
+  const { read, written } = scratch.setFromBase64(text, {
+    alphabet: "base64",
+    lastChunkHandling: "strict"
+  });
+  if (read !== text.length || written !== expected) {
+    throw new RangeError("Incomplete record");
+  }
+  return new Blob([scratch.subarray(0, written)]);
+}
+```
+
+If the call throws, discard the attempted record. The scratch area may already have changed. If the call succeeds, `read` accounts for the input characters and `written` for the output bytes. An incremental parser could keep the unread suffix for another turn. Here, accepting it would silently truncate a record. Strict mode checks padding and unused bits but still admits ASCII whitespace. A format that forbids whitespace needs its own check.
+
+For example, try changing the last data character of `QUJDRA==` from `A` to `B`. Both strings decoded to `ABCD` with the default settings in the timed builds. Only the first spelling has zeroes in the unused bits. Strict mode rejected `QUJDRB==` after writing `ABC` into a six-byte destination. This is why the comparison below uses valid inputs.
+
+Why bother with the short view inside `new Blob`? In Chromium 156 I decoded `AP+AQUI=` into a seven-byte view, made a Blob, then decoded `eHk=` into the same view. Only then did I read both Blobs. The first still held `00 ff 80 41 42` in hex. The second held just `78 79`. The next three slots in the scratch area still contained `80 41 42` from the first record.
+
+The allocating path produced identical Blobs. The [File API](https://www.w3.org/TR/FileAPI/#constructorBlob) specifies a snapshot of the bytes supplied to the constructor. Passing the entire view would faithfully preserve the stale tail too. Returning the short view itself would create a different problem, since the next write would change what the first consumer sees.
+
+## What does reuse actually buy?
+
+I timed just the decoding step on one Debian 13 x64 host, in headless Chromium 151.0.7922.173 and Bun 1.3.2. The other builds were correctness checks only. The timed inputs were valid standard Base64 with default decoding options. The strict checks above and Blob construction are outside these numbers.
+
+[`atob`](https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob) gives you a binary string. To finish the same job, the comparison loop copies each character code into a byte array. In the first pair both paths produce a fresh array. In the second they write into an existing one. The setter checks both counts on every call. Reusing storage still leaves room for intermediate allocations.
+
+Four deterministic inputs rotated at each size. Before timing, all 48 combinations of method and input had to reproduce the source bytes, with guard bytes intact around the reusable view. After two warmups, the fixture shuffled sizes and balanced method order across 16 rounds. Each batch accumulated a checksum from varying output positions. A second capture repeated the schedule in fresh processes.
+
+These are first-capture medians in microseconds per decode, calculated from batch times. Compare the two new-array columns with each other, then the two reuse columns.
+
+| Runtime | Bytes | New · atob | fromBase64 | Reuse · atob | setFromBase64 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chromium | 64 | 0.358 | 0.626 | 0.299 | 0.172 |
+| Chromium | 4,097 | 14.264 | 3.162 | 9.814 | 0.305 |
+| Chromium | 262,143 | 876.563 | 146.094 | 684.375 | 10.156 |
+| Bun | 64 | 0.150 | 0.081 | 0.110 | 0.083 |
+| Bun | 4,097 | 6.325 | 1.119 | 4.555 | 0.222 |
+| Bun | 262,143 | 386.312 | 44.512 | 286.534 | 9.778 |
+
+The very first 64-byte Chromium batch took 94.0 ms for 131,072 calls to `fromBase64`, against 45.1 ms for `atob` plus a fresh array. With reuse the order flipped, at 36.1 ms for the setter and 40.7 ms for the copy loop. Those directions held in all 32 paired rounds across the two captures. In the replay the allocating medians were 0.735 and 0.364 µs, respectively. Bun favored the typed-array methods in both pairs at that size.
+
+At the two larger sizes both runtimes favored the typed-array methods on median. A median can hide a slow batch. Bun’s first capture for 262,143 bytes ranged from 34.7 to 686.6 µs per allocating `fromBase64` call in batch averages. The shortest Chromium batch lasted only 1.2 ms. Timer resolution and shared-host noise matter here. These runs don’t isolate garbage collection or predict how long a file import will take.
+
+## The decision for this importer
+
+I’d start with strict `Uint8Array.fromBase64` for a complete, size-limited record that another component needs to keep, then check its decoded length. I’d reach for the reusable buffer when a parser can finish with each block before the next write, or when a snapshot is already part of the handoff. If the importer spends most of its time making Blobs or storing records, the next measurement should include those steps.
+
+The [fixture and all 768 raw batches](https://github.com/nelson-o/nelson-o.github.io/tree/873d76434a3915ccafac36163f2a07cd80b676a1/docs/research/261214-base64) include commands for fresh runs. From the repository root, these two commands recalculate the saved medians. The [capacity and Blob checks](https://github.com/nelson-o/nelson-o.github.io/tree/873d76434a3915ccafac36163f2a07cd80b676a1/docs/research/261214-base64/capacity) have separate instructions so you can reproduce the interesting failure without timing anything.
+
+```sh
+dir=docs/research/261214-base64
+node "$dir/summary.mjs"
+node "$dir/summary.mjs" "$dir/replay"
+```
