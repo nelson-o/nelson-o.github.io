@@ -2,17 +2,43 @@
 title: "Which runner charge would actually go away?"
 date: 2026-12-10
 summary: "One team gets the largest share of the weekly runner bill. Before giving up a worker, it follows the charge to the invoice and the wait back to the reviewer."
-published: false
+published: true
 translationKey: 261210-runner-budget
 tags: [delivery, platform]
 ---
 
 Imagine a weekly cost review where the storefront team sees 600 units against its name on a runner bill of 1,000. Someone suggests dropping one of the two workers reserved for weekday afternoons. It sounds fair enough. But before anyone gives up the slot, the engineer who runs the pool asks to see the line on the invoice that would disappear.
 
-All the figures here are fictional. The provider charges 800 units a week under a commitment that runs through the quarter. Another 200 pays for extra capacity by the hour. Finance divides the combined bill among teams according to occupied runner minutes. The storefront used 60%, so 600 is the right allocation under that rule. Switch off a committed worker tomorrow and the 800 is still due. The hourly charge, on the other hand, can change this week. Writing down how shared costs are apportioned makes that distinction easier to discuss. [FinOps Foundation on allocation](https://www.finops.org/framework/capabilities/allocation/)
+All the figures here are fictional. The provider charges 800 units a week under a commitment that runs through the quarter. Another 200 pays for extra capacity by the hour. One of the two afternoon workers is covered by the commitment. The other is booked by the hour. Finance divides the combined bill among teams according to occupied runner minutes. The storefront used 60%, so 600 is the right allocation under that rule. Switch off a committed worker tomorrow and the 800 is still due. The hourly charge, on the other hand, can change this week. Writing down how shared costs are apportioned makes that distinction easier to discuss. [FinOps Foundation on allocation](https://www.finops.org/framework/capabilities/allocation/)
+
+## Follow a single hour through the bill
+
+Take Tuesday from three to four. Imagine that one committed worker is free for that entire hour. If the scheduler sends a storefront check elsewhere, the storefront might show fewer occupied minutes on that worker. The provider will still collect the same commitment. If the other worker was hired by the hour to take that check, the change could even increase what the organization pays.
+
+Now suppose the team can end an hourly booking at three instead of four. I’d ask the person who manages the account to point to the reservation they can shorten and the usage record that would show one fewer billed hour. If another project immediately extends its own reservation to pick up the displaced work, include that line as well. Otherwise the storefront can report a saving that somebody else has just paid for.
+
+Here’s a slightly uncomfortable possibility for the next meeting. Suppose the shorter schedule works, the bill falls to 960 and the storefront’s share of occupied minutes rises to 65 percent because a different team ran fewer jobs. The storefront is now charged 624. Its manager sees an increase of 24 in the very week the organization saved 40. Both reports can be right. Put the old and new shares beside the invoice totals before asking the engineer to undo the change.
 
 What would the team give up to reduce the hourly charge? Its promise to reviewers is a first useful result within 12 minutes for at least 95% of revisions submitted during the afternoon peak. Start the clock at the latest revision sent for review. Stop it at a required check that passes or points to something the author can fix. A runner crash gives the reviewer neither answer. Keep revisions with no answer visible as missed targets, and count each revision only once even if a job retries. That makes the unit of work explicit. [FinOps Foundation on unit economics](https://www.finops.org/framework/capabilities/unit-economics/)
 
-In this example the team trials two schedules against the same recorded peak arrivals and check workloads. All 200 revisions get a useful result in each trial. With both workers available, the peak p95 is 9 minutes. Releasing one for the entire afternoon pushes it to 17. That schedule would cut the hourly charge by 80 units, but it breaks the promise reviewers plan around. A second trial keeps both workers through the rush and releases one afterward. Peak p95 comes in at 10 minutes, and the shorter booking removes 40 units of hourly charges. Neither trial borrows the signing worker: release approval excludes review jobs from that environment.
+## Find the revision at the edge of the promise
+
+With two hundred revisions, a promise to serve at least 95 percent within twelve minutes means at least 190 on time. Sort the observations from shortest to longest. Using the nearest rank, the one to look at is number 190. Ask for its history. Was it waiting for a worker? Did it start immediately and spend most of the time running? Did a failed attempt use up the first half of the allowance?
+
+Imagine a revision sent at 14:00. The worker starts at 14:04 and fails at 14:07 while setting up. A second worker starts at 14:09 and reports a failing assertion at 14:13. The author now has a file and a line to investigate. The author waited thirteen minutes for that diagnosis, even though the second job ran for four. Count it as a useful answer and a missed deadline. Those two facts belong in the same report.
+
+The denominator matters just as much. If eleven revisions never get a useful answer, even perfect service for the other 189 cannot meet the target. A percentile calculated only on completed jobs can look wonderful that week. For the decision about capacity I’d start with all two hundred arrivals, mark unanswered revisions explicitly, and show how many crossed the deadline. That also lets someone reading the report tell a slow system from one that has stopped returning results altogether.
+
+Before booking another worker, I’d look at a few revisions that missed the deadline. If a check waited ten seconds for a worker and thirteen minutes for an external test environment, another idle machine would have done little good. Eight minutes in the queue followed by a five-minute check would give me a reason to try a different schedule.
+
+In this example the team tests two schedules against the same recorded peak arrivals and check workloads. All 200 revisions get a useful result in each trial. With both workers available, the peak p95 is 9 minutes. Releasing one for the entire afternoon pushes it to 17. That schedule would cut the hourly charge by 80 units, but it breaks the promise reviewers plan around. A second trial keeps both workers through the rush and releases one afterward. Peak p95 comes in at 10 minutes, and the shorter booking removes 40 units of hourly charges. The one-minute difference from the original nine tells us little on its own. What matters here is that the shorter booking still meets the target. Neither trial borrows the signing worker. Release approval excludes review jobs from that environment.
+
+## What could overturn the decision?
+
+I’d run the shorter booking on a week when someone can put the second worker back. Keep the time window fixed in advance. A team that quietly moves its submissions to the evening can make the afternoon chart look better while its engineers wait until after dinner to review a change. Keep a separate count of revisions arriving just outside the window, and ask whether anyone postponed work to avoid the queue.
+
+There’s a cost to acting on the trial, too. If it takes a person twenty minutes every day to move bookings around, bring that fact to the meeting. The forty units are a reduction in provider charges. Converting that daily interruption into the same units requires information about the team that this example doesn’t supply. The right next experiment might be to automate the schedule, or simply to leave it alone until the contract is up.
+
+At renewal, the committed worker becomes a different decision. Look back over the weeks when it was least used and ask what work would have needed an hourly replacement if it had been absent. Price those hours under the proposed terms and replay the busiest arrivals as well. An hour that was impossible to save in this week’s invoice may be exactly the hour worth discussing before the next signature.
 
 The team picks the second schedule for a week. If the trial holds, the whole bill goes from 1,000 to 960 units. What shows up against the storefront next week still depends on everyone’s share of usage. At the next review, bring the hourly invoice line, the number of revisions that got a useful answer, and the peak p95. If the charge stayed put or reviewers missed their target, those three numbers tell the team which part of the decision to revisit.
