@@ -2,17 +2,41 @@
 title: "Which jobs belong on the same runner?"
 date: 2026-12-09
 summary: "A Mac is the right place to check a Safari bug. Whether that same Mac should sign a release is a different decision."
-published: false
+published: true
 translationKey: 261209-runner-placement
 tags: [delivery, platform]
 ---
 
 Imagine a storefront team asking to borrow the desktop app team’s Mac for ten minutes. A label wraps onto a second line in Safari, and they want to see whether their change fixes it. There’s a Mac sitting idle. Then someone mentions what it does on Fridays: it signs the desktop release. That detail changes the answer even though the browser test still takes ten minutes.
 
+## Write down what the Mac is for
+
+Put yourself in the place of the person who gets the screenshot back. You asked whether the words “Continue to payment” fit beside a price on a narrow checkout page. The picture shows one line. Then you notice the price is missing. You have a perfectly clear image of a layout the customer will never see.
+
+I’d send a little more than a request for a Mac. Here’s the checkout page, here’s a cart with a long price, here’s the locale, and here’s the width of the content area in CSS pixels. Open the same cart on the old revision first. If the label doesn’t wrap there, stop and find out what differs before running the proposed fix. A missing font, a wider window or a shorter translation could all make the symptom disappear. This gives the person maintaining the machine a way to tell a broken reproduction from a successful change.
+
+That request is also smaller than it first sounded. The team can build the site once on its ordinary workers and send the static output to the browser environment for this particular test. It needs a server that can serve those files locally and a way to drive the browser. It can leave the package manager, the publishing account and the rest of the release process out of the request. The page still executes code from the change under review, so the person admitting the job needs to know where that code came from.
+
 Start with the question the job must answer. If the storefront promises that the label fits in a particular version of Safari, give the test that browser and record the version that actually ran. The rest of the storefront’s checks can stay on Linux. A documentation project and an SDK can share those Linux workers too, provided their jobs are admitted under the same trust rules and each gets a clean environment with only the access it needs. There’s no reason to reserve a whole machine just because a second repository has a different name.
+
+## Follow the permissions to the machine
+
+Suppose the desktop team offers to create an account called browser and put the signing tools in a different folder. What would you ask before saying yes? I’d draw the path from a change in the storefront repository to a command running on that Mac. Who selects the worker? Which account starts the browser? Which directories, services and credentials are available to that account? If the test ends abruptly, who is responsible for the state left behind?
+
+The useful answers are quite concrete. The storefront maintainer can edit the fixture and its assertions. The browser pool owner can replace the machine image. The release owner decides which reviewed release requests may reach the signing service. If a change to the fixture could also change the last decision, a reviewer would have to reason about signing authority every time someone edited a screenshot test. That’s an expensive responsibility to hide inside a layout change.
 
 The harder question is who can change the code that runs there. A browser test executes code from a proposed change. A signing job exercises authority to release software under someone else’s name. Ask what would still keep those two jobs apart if tomorrow’s test script changed. GitLab Runner lets administrators configure several runner entries, each with an executor. Its shell executor runs commands on the host. Giving two entries different names on the same Mac leaves the underlying machine in common. [GitLab Runner advanced configuration](https://docs.gitlab.com/runner/configuration/advanced-configuration/)
 
 For this example, give browser checks a separate Mac environment with no signing identity or route to the signing service. Reserve the release environment for admitted release jobs, and have the release team control admission outside the change being tested. A clean working directory is useful housekeeping. It cannot settle who may use credentials available to the host account. GitLab’s guidance on self-managed runners calls out this distinction when it recommends using the shell executor only for trusted builds. [GitLab runner security guidance](https://docs.gitlab.com/runner/security/)
+
+## Rehearse the day the browser changes
+
+Imagine the first Monday after a browser update. The labels wrap again on both revisions. The fastest useful message to the storefront team would include the previous and current browser versions, the actual content widths, the font that rendered the label and the two screenshots. If the machine had silently substituted a different font, the pool owner could restore the test environment. If the same font now lays out differently in a supported browser, the product team has a decision to make.
+
+I’d keep one tiny page with a known line break alongside the storefront example. Run it when changing the browser image. It gives the pool owner a quick signal about the environment even if the store’s test data has changed. The checkout test still has to run. A five-word sample will never tell you whether a translated price and a button compete for the same space.
+
+Now a library team turns up with a request to run its command-line tests on Apple silicon. It needs a particular processor and operating system. It has no use for an interactive browser session. Before creating another pool, compare the authority and cleanup requirements with the browser workers. If those match and the existing environment can answer the question, the library can use it too. If it needs access to a private device on a lab network, write down who can grant that access and which other workloads must stay away.
+
+The result I’d put in a service directory is short enough for a new team to read. For each available environment, give one example of a job it accepts, one it will turn away, and a contact for a failed run. “Ask the release team” is a useful answer for signing. It’s a poor way to start every conversation about a button that happens to wrap in Safari.
 
 Now the storefront has someone to ask when the screenshot changes after a browser update. The browser pool’s owner can say which Safari version ran, while the storefront team still decides whether the label wrapped correctly. The platform team maintains the ordinary Linux workers, and the release team can account for every job allowed to sign. That gives the next project three understandable choices. Before adding a fourth, ask which result the existing machines cannot establish, or which permission the job should never inherit.
