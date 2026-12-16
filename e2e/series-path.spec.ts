@@ -44,3 +44,29 @@ for (const [locale, width] of [["en", 390], ["en", 1280], ["zh-tw", 320]] as con
     await context.close();
   });
 }
+
+test("series focus outline fits the viewport when tabbing in both directions", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/zh-tw/series/agentic-delivery/");
+  await page.evaluate(() => document.fonts.ready);
+  const links = await page.locator("[data-series-path] a").all();
+  expect(links.length).toBeGreaterThan(1);
+  await links[0].focus();
+
+  const checkFocus = async (index: number, key: "Tab" | "Shift+Tab") => {
+    await page.keyboard.press(key);
+    const link = links[index];
+    await expect(link).toBeFocused();
+    const clearance = await link.evaluate((element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      const extent = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      return Math.min(top, innerHeight - bottom) - extent;
+    });
+    await expect(link).toHaveCSS("outline-style", "solid");
+    expect(clearance, `${key} to series link ${index}`).toBeGreaterThanOrEqual(0);
+  };
+
+  for (let i = 1; i < links.length; i++) await checkFocus(i, "Tab");
+  for (let i = links.length - 2; i >= 0; i--) await checkFocus(i, "Shift+Tab");
+});
