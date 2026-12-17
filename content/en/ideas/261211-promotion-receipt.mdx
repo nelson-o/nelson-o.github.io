@@ -2,21 +2,47 @@
 title: "Which bundle did staging approve?"
 date: 2026-12-11
 summary: "A promotion times out. Before retrying it, recover what staging approved and find out what production is serving."
-published: false
+published: true
 translationKey: 261211-promotion-receipt
 tags: [delivery, platform]
 ---
 
 Picture the operator looking at two messages. Staging says the storefront bundle passed. The job that was supposed to promote it says “timed out.” Both messages can be accurate even if production is already serving the new release. The first thing worth opening is the approval record. A green build beside the same commit won’t tell the operator which bytes staging tested.
 
-Give that approval enough detail to survive the job that created it. In this example it names the storefront production target, the bundle’s SHA-256 digest, the original producing build and attempt, and the release and generation it was allowed to replace. Keep the approval and the original bundle somewhere the retry can read. If the bundle has expired, stop and obtain a new approval for a newly tested artifact. A rebuild can pick up a changed input even when the source revision is identical.
+## What can you tell the next shift?
+
+Give the storefront a release log. At 10:02 staging accepted a bundle from build 417, attempt one. At 10:04 the operator approved it for the production storefront, which was serving generation nine. At 10:05 a job sent the request. At 10:06 the job stopped waiting for a reply. These times are invented, but try handing just those four lines to the person taking the next shift. Which line tells them what a customer saw at 10:07?
+
+There are at least two histories that fit. The request might never have reached the target. Or the target could have switched to generation ten and lost the connection on the way back. In the second history a customer may already have placed an order through the new version. If the incident note says “deployment failed,” it quietly chooses the first history for every person who reads it. I’d write “request sent, outcome unknown” and give the next operator a link to the target’s release record.
+
+That wording also changes what the retry button ought to do. Opening it should bring up the existing approval, destination and bundle identity. If it starts by asking for a branch to build, the operator is already on the way to making a new release decision. Make that a separate, visible choice.
+
+Give that approval enough detail to survive the job that created it. In this example it names the storefront production target, the bundle’s SHA-256 digest, the original producing build and attempt, and the release and generation it was allowed to replace. Keep the approval and the original bundle somewhere the retry can read. If you still need to deploy and the original is gone, stop. A replacement needs its own test and approval. A rebuild can pick up a changed input even when the source revision is identical.
 
 The job doing the retry needs its own log entry. In GitLab a retried job gets a new job ID. In GitHub Actions a workflow rerun keeps its run ID and increments its attempt number. Both are useful for finding out who tried what. Neither convention gives today’s attempt permission to substitute its output for yesterday’s approved bundle. [GitLab job retries](https://docs.gitlab.com/ci/jobs/) · [GitHub Actions variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
 
-## Ask the target one question it can answer atomically
+## Which of the two downloads passed staging?
 
-Before touching production, verify the artifact against the approval. For a signed provenance statement, that includes verifying its signature against trusted roots, matching its subject digest to the bytes, and checking the expected builder and source. A producer name copied into a JSON file cannot establish that trust. [SLSA artifact verification](https://slsa.dev/spec/v1.2/verifying-artifacts)
+Suppose the artifact store lists two downloads, both called storefront, both built from the same revision. The second attempt finished later and carries a more recent timestamp. That makes it easy to find. It says very little about what passed staging. Start with the producer and attempt named on the approval, fetch that output, and compute the digest over the bytes you actually intend to send.
+
+What if the newer download hashes to exactly the same value? That settles the comparison of contents for this example. It leaves a separate question about the evidence required by the release policy. If approval explicitly names the original producing attempt, retain its evidence. Substituting the new producer on the receipt would change the history you are trying to recover. A policy that permits a verified copy can say so explicitly and record where the copy came from.
+
+The destination deserves the same care. A test storefront and the public storefront may legitimately serve identical bytes. A screenshot from the test site can look perfect while the public release remains untouched. Include the environment and the specific service in the lookup, then check that the response identifies that target before treating it as evidence.
+
+## Check the previous release as part of the write
+
+Start with a read. Suppose the bundle expired overnight, but the production record shows the approved digest at generation ten. You can still check the release history and the health of that version. Rebuilding the bundle would tell you nothing about what happened last night. If the target is unreadable, keep the outcome open.
+
+If the original release is still in place and a write is needed, verify the artifact against the approval. For a signed provenance statement, that includes verifying its signature against trusted roots, matching its subject digest to the bytes, and checking the expected builder and source. A producer name copied into a JSON file cannot establish that trust. [SLSA artifact verification](https://slsa.dev/spec/v1.2/verifying-artifacts)
 
 Now ask production to install that digest **only if the approved predecessor and generation are still current**. The target must enforce the condition as part of the write. A successful read followed by an unconditional write leaves a gap in which a colleague can promote another release. If the condition fails, read the target again. If it already has the approved digest, reconcile the receipt with the target’s release history and check the health of that version. There is nothing to upload twice, and matching bytes alone don’t establish which attempt installed them. If a different release got there first, leave it in place. If production cannot tell you what is running, keep the outcome open.
 
-I tried the decision with one release pointer in an in-memory SQLite database. A conditional update advanced generation 9 to 10. I discarded its reply and retried with the original inputs. The second call returned “reconcile receipt and check health”; the generation stayed at 10. Missing bytes, changed bytes, a different producer, a different target, an intervening release and a missing target row each left the prior state untouched. The fixture used trusted test inputs. It didn’t deploy anything, verify a signature or probe a service. What it demonstrated was narrower and useful at the console: losing the reply needn’t turn a retry into a second release.
+## What if someone rolled back?
+
+Here’s why the generation on that approval earns its place. Imagine another release goes out and is rolled back while the operator is away. The release log advances on every switch, including a rollback, so generation nine has become eleven. The original digest is serving again. Someone who compares only the old bytes sees exactly what was present at 10:04. Someone who checks the generation sees two changes, and perhaps a rollback prompted by a problem that also affects the waiting bundle. Pause for a fresh decision. The old approval described a point in the release history that has passed.
+
+There’s a smaller trap even when the intended digest is already present. A successful update of a release pointer and a healthy checkout are two different observations. I’d want the operator to identify the serving version on the response from a representative checkout path, then check that the path works. A green health response from an older instance can be perfectly accurate and still answer the wrong question. If the rollout is partial, keep that uncertainty in the handoff.
+
+A useful receipt can therefore be completed in stages. Record the target’s observed generation and digest, when they were read, and any request identifier the target can corroborate. Add the health observation separately. If the target can confirm the version but cannot attribute the write to a particular attempt, leave that field unresolved. A person coming on shift can act on a confirmed version even while attribution is being investigated.
+
+To test the retry, I used one row in an in-memory SQLite database to represent the current release. A conditional update advanced generation 9 to 10. I discarded its reply and retried with the original inputs. The second call returned “reconcile receipt and check health.” The generation stayed at 10. Missing bytes, changed bytes, a different producer, a different target, an intervening release and a missing target row each left the prior state untouched. The fixture used trusted test inputs. It didn’t deploy anything, verify a signature or probe a service. The useful result for the next shift was that a lost reply could be investigated without triggering a second release.
