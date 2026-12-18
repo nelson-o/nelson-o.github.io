@@ -1,0 +1,760 @@
+{
+  "env": {
+    "mode": "browser",
+    "node": "v24.19.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "binary": "d387400aaf740ccb75e5e996a34aa0940e6e97683a4eabd6ae34c1eed6804723",
+    "fixture": "40c0470395aee89c0d0ba5f6538b24cd0d2c17c979a3817d1b82063a53d08f0d",
+    "playwright": "1.59.1",
+    "version": "151.0.7922.173",
+    "v8": "15.1.206.23"
+  },
+  "seed": 17,
+  "rows": 4096,
+  "zones": [
+    "America/New_York",
+    "Asia/Taipei",
+    "Asia/Kathmandu",
+    "Pacific/Kiritimati"
+  ],
+  "controls": [
+    [
+      "2024-01-01T04:59:59.999Z",
+      0,
+      "2023-12-31"
+    ],
+    [
+      "2024-01-01T05:00:00Z",
+      0,
+      "2024-01-01"
+    ],
+    [
+      "2024-03-10T04:59:59.999Z",
+      0,
+      "2024-03-09"
+    ],
+    [
+      "2024-03-10T05:00:00Z",
+      0,
+      "2024-03-10"
+    ],
+    [
+      "2024-03-11T03:59:59.999Z",
+      0,
+      "2024-03-10"
+    ],
+    [
+      "2024-03-11T04:00:00Z",
+      0,
+      "2024-03-11"
+    ],
+    [
+      "2024-11-03T01:30:00-04:00",
+      0,
+      "2024-11-03"
+    ],
+    [
+      "2024-11-03T01:30:00-05:00",
+      0,
+      "2024-11-03"
+    ],
+    [
+      "2024-11-04T04:59:59.999Z",
+      0,
+      "2024-11-03"
+    ],
+    [
+      "2024-11-04T05:00:00Z",
+      0,
+      "2024-11-04"
+    ],
+    [
+      "2024-02-29T15:59:59.999Z",
+      1,
+      "2024-02-29"
+    ],
+    [
+      "2024-03-01T00:00:00+08:00",
+      1,
+      "2024-03-01"
+    ],
+    [
+      "2024-02-29T16:00:00Z",
+      0,
+      "2024-02-29"
+    ],
+    [
+      "2024-02-29T18:14:59.999Z",
+      2,
+      "2024-02-29"
+    ],
+    [
+      "2024-02-29T18:15:00Z",
+      2,
+      "2024-03-01"
+    ],
+    [
+      "2024-12-31T09:59:59.999Z",
+      3,
+      "2024-12-31"
+    ],
+    [
+      "2024-12-31T10:00:00Z",
+      3,
+      "2025-01-01"
+    ]
+  ],
+  "utcErrors": 7,
+  "samples": [
+    {
+      "round": -3,
+      "width": 4,
+      "name": "parts",
+      "ms": 13.099999994039536
+    },
+    {
+      "round": -3,
+      "width": 4,
+      "name": "temporal",
+      "ms": 15
+    },
+    {
+      "round": -3,
+      "width": 4,
+      "name": "display",
+      "ms": 5.899999976158142
+    },
+    {
+      "round": -3,
+      "width": 1,
+      "name": "display",
+      "ms": 12.599999994039536
+    },
+    {
+      "round": -3,
+      "width": 1,
+      "name": "parts",
+      "ms": 13.400000005960464
+    },
+    {
+      "round": -3,
+      "width": 1,
+      "name": "temporal",
+      "ms": 19.400000005960464
+    },
+    {
+      "round": -2,
+      "width": 4,
+      "name": "parts",
+      "ms": 13.5
+    },
+    {
+      "round": -2,
+      "width": 4,
+      "name": "temporal",
+      "ms": 18
+    },
+    {
+      "round": -2,
+      "width": 4,
+      "name": "display",
+      "ms": 6.600000023841858
+    },
+    {
+      "round": -2,
+      "width": 1,
+      "name": "display",
+      "ms": 6.4000000059604645
+    },
+    {
+      "round": -2,
+      "width": 1,
+      "name": "parts",
+      "ms": 16.80000001192093
+    },
+    {
+      "round": -2,
+      "width": 1,
+      "name": "temporal",
+      "ms": 14.799999982118607
+    },
+    {
+      "round": -1,
+      "width": 1,
+      "name": "display",
+      "ms": 6.299999982118607
+    },
+    {
+      "round": -1,
+      "width": 1,
+      "name": "temporal",
+      "ms": 38.5
+    },
+    {
+      "round": -1,
+      "width": 1,
+      "name": "parts",
+      "ms": 13.099999994039536
+    },
+    {
+      "round": -1,
+      "width": 4,
+      "name": "display",
+      "ms": 5.5999999940395355
+    },
+    {
+      "round": -1,
+      "width": 4,
+      "name": "parts",
+      "ms": 16.69999998807907
+    },
+    {
+      "round": -1,
+      "width": 4,
+      "name": "temporal",
+      "ms": 8.200000017881393
+    },
+    {
+      "round": 0,
+      "width": 4,
+      "name": "display",
+      "ms": 3.199999988079071
+    },
+    {
+      "round": 0,
+      "width": 4,
+      "name": "parts",
+      "ms": 12.300000011920929
+    },
+    {
+      "round": 0,
+      "width": 4,
+      "name": "temporal",
+      "ms": 14.900000005960464
+    },
+    {
+      "round": 0,
+      "width": 1,
+      "name": "temporal",
+      "ms": 11.199999988079071
+    },
+    {
+      "round": 0,
+      "width": 1,
+      "name": "display",
+      "ms": 6
+    },
+    {
+      "round": 0,
+      "width": 1,
+      "name": "parts",
+      "ms": 19.099999994039536
+    },
+    {
+      "round": 1,
+      "width": 4,
+      "name": "display",
+      "ms": 5.5999999940395355
+    },
+    {
+      "round": 1,
+      "width": 4,
+      "name": "parts",
+      "ms": 20.099999994039536
+    },
+    {
+      "round": 1,
+      "width": 4,
+      "name": "temporal",
+      "ms": 11.399999976158142
+    },
+    {
+      "round": 1,
+      "width": 1,
+      "name": "display",
+      "ms": 6.0999999940395355
+    },
+    {
+      "round": 1,
+      "width": 1,
+      "name": "temporal",
+      "ms": 15.400000005960464
+    },
+    {
+      "round": 1,
+      "width": 1,
+      "name": "parts",
+      "ms": 12.799999982118607
+    },
+    {
+      "round": 2,
+      "width": 1,
+      "name": "display",
+      "ms": 3.2999999821186066
+    },
+    {
+      "round": 2,
+      "width": 1,
+      "name": "parts",
+      "ms": 13.700000017881393
+    },
+    {
+      "round": 2,
+      "width": 1,
+      "name": "temporal",
+      "ms": 8.099999994039536
+    },
+    {
+      "round": 2,
+      "width": 4,
+      "name": "display",
+      "ms": 4.4000000059604645
+    },
+    {
+      "round": 2,
+      "width": 4,
+      "name": "parts",
+      "ms": 14.899999976158142
+    },
+    {
+      "round": 2,
+      "width": 4,
+      "name": "temporal",
+      "ms": 17.299999982118607
+    },
+    {
+      "round": 3,
+      "width": 4,
+      "name": "temporal",
+      "ms": 8.700000017881393
+    },
+    {
+      "round": 3,
+      "width": 4,
+      "name": "display",
+      "ms": 3
+    },
+    {
+      "round": 3,
+      "width": 4,
+      "name": "parts",
+      "ms": 12.099999994039536
+    },
+    {
+      "round": 3,
+      "width": 1,
+      "name": "temporal",
+      "ms": 8.599999994039536
+    },
+    {
+      "round": 3,
+      "width": 1,
+      "name": "parts",
+      "ms": 12.400000005960464
+    },
+    {
+      "round": 3,
+      "width": 1,
+      "name": "display",
+      "ms": 3.199999988079071
+    },
+    {
+      "round": 4,
+      "width": 4,
+      "name": "parts",
+      "ms": 11.599999994039536
+    },
+    {
+      "round": 4,
+      "width": 4,
+      "name": "display",
+      "ms": 5.799999982118607
+    },
+    {
+      "round": 4,
+      "width": 4,
+      "name": "temporal",
+      "ms": 7.399999976158142
+    },
+    {
+      "round": 4,
+      "width": 1,
+      "name": "parts",
+      "ms": 10.199999988079071
+    },
+    {
+      "round": 4,
+      "width": 1,
+      "name": "display",
+      "ms": 3.2000000178813934
+    },
+    {
+      "round": 4,
+      "width": 1,
+      "name": "temporal",
+      "ms": 7.5999999940395355
+    },
+    {
+      "round": 5,
+      "width": 1,
+      "name": "parts",
+      "ms": 12.900000005960464
+    },
+    {
+      "round": 5,
+      "width": 1,
+      "name": "display",
+      "ms": 3.199999988079071
+    },
+    {
+      "round": 5,
+      "width": 1,
+      "name": "temporal",
+      "ms": 12.5
+    },
+    {
+      "round": 5,
+      "width": 4,
+      "name": "parts",
+      "ms": 8.800000011920929
+    },
+    {
+      "round": 5,
+      "width": 4,
+      "name": "display",
+      "ms": 3.5
+    },
+    {
+      "round": 5,
+      "width": 4,
+      "name": "temporal",
+      "ms": 17.299999982118607
+    },
+    {
+      "round": 6,
+      "width": 4,
+      "name": "parts",
+      "ms": 13
+    },
+    {
+      "round": 6,
+      "width": 4,
+      "name": "temporal",
+      "ms": 9.599999994039536
+    },
+    {
+      "round": 6,
+      "width": 4,
+      "name": "display",
+      "ms": 3.699999988079071
+    },
+    {
+      "round": 6,
+      "width": 1,
+      "name": "temporal",
+      "ms": 7.4000000059604645
+    },
+    {
+      "round": 6,
+      "width": 1,
+      "name": "display",
+      "ms": 3.300000011920929
+    },
+    {
+      "round": 6,
+      "width": 1,
+      "name": "parts",
+      "ms": 18.5
+    },
+    {
+      "round": 7,
+      "width": 4,
+      "name": "temporal",
+      "ms": 8.900000005960464
+    },
+    {
+      "round": 7,
+      "width": 4,
+      "name": "parts",
+      "ms": 14.099999994039536
+    },
+    {
+      "round": 7,
+      "width": 4,
+      "name": "display",
+      "ms": 3.199999988079071
+    },
+    {
+      "round": 7,
+      "width": 1,
+      "name": "temporal",
+      "ms": 11.900000005960464
+    },
+    {
+      "round": 7,
+      "width": 1,
+      "name": "parts",
+      "ms": 7.700000017881393
+    },
+    {
+      "round": 7,
+      "width": 1,
+      "name": "display",
+      "ms": 3.2000000178813934
+    },
+    {
+      "round": 8,
+      "width": 1,
+      "name": "parts",
+      "ms": 12.699999988079071
+    },
+    {
+      "round": 8,
+      "width": 1,
+      "name": "temporal",
+      "ms": 8.599999994039536
+    },
+    {
+      "round": 8,
+      "width": 1,
+      "name": "display",
+      "ms": 5
+    },
+    {
+      "round": 8,
+      "width": 4,
+      "name": "parts",
+      "ms": 13.199999988079071
+    },
+    {
+      "round": 8,
+      "width": 4,
+      "name": "display",
+      "ms": 3.199999988079071
+    },
+    {
+      "round": 8,
+      "width": 4,
+      "name": "temporal",
+      "ms": 12
+    },
+    {
+      "round": 9,
+      "width": 4,
+      "name": "display",
+      "ms": 4
+    },
+    {
+      "round": 9,
+      "width": 4,
+      "name": "temporal",
+      "ms": 7.199999988079071
+    },
+    {
+      "round": 9,
+      "width": 4,
+      "name": "parts",
+      "ms": 11
+    },
+    {
+      "round": 9,
+      "width": 1,
+      "name": "display",
+      "ms": 4
+    },
+    {
+      "round": 9,
+      "width": 1,
+      "name": "parts",
+      "ms": 13.100000023841858
+    },
+    {
+      "round": 9,
+      "width": 1,
+      "name": "temporal",
+      "ms": 7.199999988079071
+    },
+    {
+      "round": 10,
+      "width": 4,
+      "name": "temporal",
+      "ms": 8.300000011920929
+    },
+    {
+      "round": 10,
+      "width": 4,
+      "name": "display",
+      "ms": 3.399999976158142
+    },
+    {
+      "round": 10,
+      "width": 4,
+      "name": "parts",
+      "ms": 7.5
+    },
+    {
+      "round": 10,
+      "width": 1,
+      "name": "temporal",
+      "ms": 15.300000011920929
+    },
+    {
+      "round": 10,
+      "width": 1,
+      "name": "display",
+      "ms": 3.9000000059604645
+    },
+    {
+      "round": 10,
+      "width": 1,
+      "name": "parts",
+      "ms": 7.5
+    },
+    {
+      "round": 11,
+      "width": 4,
+      "name": "display",
+      "ms": 3.300000011920929
+    },
+    {
+      "round": 11,
+      "width": 4,
+      "name": "temporal",
+      "ms": 8.300000011920929
+    },
+    {
+      "round": 11,
+      "width": 4,
+      "name": "parts",
+      "ms": 11.599999994039536
+    },
+    {
+      "round": 11,
+      "width": 1,
+      "name": "temporal",
+      "ms": 7.199999988079071
+    },
+    {
+      "round": 11,
+      "width": 1,
+      "name": "display",
+      "ms": 3.5999999940395355
+    },
+    {
+      "round": 11,
+      "width": 1,
+      "name": "parts",
+      "ms": 8.199999988079071
+    },
+    {
+      "round": 12,
+      "width": 1,
+      "name": "temporal",
+      "ms": 17.5
+    },
+    {
+      "round": 12,
+      "width": 1,
+      "name": "parts",
+      "ms": 18.599999994039536
+    },
+    {
+      "round": 12,
+      "width": 1,
+      "name": "display",
+      "ms": 3.9000000059604645
+    },
+    {
+      "round": 12,
+      "width": 4,
+      "name": "display",
+      "ms": 3.300000011920929
+    },
+    {
+      "round": 12,
+      "width": 4,
+      "name": "parts",
+      "ms": 7.5999999940395355
+    },
+    {
+      "round": 12,
+      "width": 4,
+      "name": "temporal",
+      "ms": 7.5999999940395355
+    },
+    {
+      "round": 13,
+      "width": 1,
+      "name": "temporal",
+      "ms": 13.599999994039536
+    },
+    {
+      "round": 13,
+      "width": 1,
+      "name": "parts",
+      "ms": 15.299999982118607
+    },
+    {
+      "round": 13,
+      "width": 1,
+      "name": "display",
+      "ms": 3.2000000178813934
+    },
+    {
+      "round": 13,
+      "width": 4,
+      "name": "display",
+      "ms": 3.199999988079071
+    },
+    {
+      "round": 13,
+      "width": 4,
+      "name": "parts",
+      "ms": 7.4000000059604645
+    },
+    {
+      "round": 13,
+      "width": 4,
+      "name": "temporal",
+      "ms": 7.0999999940395355
+    },
+    {
+      "round": 14,
+      "width": 1,
+      "name": "parts",
+      "ms": 15.200000017881393
+    },
+    {
+      "round": 14,
+      "width": 1,
+      "name": "display",
+      "ms": 3.300000011920929
+    },
+    {
+      "round": 14,
+      "width": 1,
+      "name": "temporal",
+      "ms": 7.799999982118607
+    },
+    {
+      "round": 14,
+      "width": 4,
+      "name": "display",
+      "ms": 3.4000000059604645
+    },
+    {
+      "round": 14,
+      "width": 4,
+      "name": "temporal",
+      "ms": 7.300000011920929
+    },
+    {
+      "round": 14,
+      "width": 4,
+      "name": "parts",
+      "ms": 14.800000011920929
+    }
+  ]
+}

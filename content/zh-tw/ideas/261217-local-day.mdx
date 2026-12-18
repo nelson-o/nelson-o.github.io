@@ -1,0 +1,66 @@
+---
+title: "這筆訂單算哪一天的營收？"
+date: 2026-12-17
+summary: "Web API 實測第三回。同一筆訂單，換家店就可能跨月。Temporal 和重複使用的 Intl 算出相同日期，換個引擎，快慢卻對調了。"
+published: false
+translationKey: 261217-local-day
+tags: [web-infra, platform]
+series: web-api-benchmarks
+---
+
+假設台北有家店，每天凌晨零點結帳。一筆訂單進來，時間是 `2024-02-29T16:00:00Z`。報表把它算在二月，店長卻說是三月的生意。兩邊拿出明細一對，時間一毫秒也沒差。
+
+報表拿 `toISOString()` 的前十個字元當日期。按 UTC 結帳，這樣算沒問題。可是台北剛好已經是三月一日零點，同一刻，紐約分店還在過二月二十九日的上午。改用瀏覽器所在的時區也不妥，總不能讓同一份報表的數字跟著看報表的人出差。
+
+這家虛構的連鎖店決定，哪家店接的單，就按那家店當地的日期入帳。給程式一個時間戳記，單位是自 Unix 起點算起的毫秒，再給它店家的時區名稱，請它交回像 `2024-03-01` 這樣的字串。把這件事說清楚，才知道該拿什麼來比。
+
+## 每天都在零點結帳，兩次結帳卻可能只隔 23 小時
+
+用 [Temporal](https://tc39.es/proposal-temporal/) 寫，從程式就看得出來決定的先後。先有[時間點](https://tc39.es/proposal-temporal/docs/instant.html)，套用店家的時區，最後只留下日期。
+
+```js
+const ms = Date.parse("2024-02-29T16:00:00Z")
+function localDay(ms, zone) {
+  return Temporal.Instant.fromEpochMilliseconds(ms)
+    .toZonedDateTimeISO(zone).toPlainDate().toString()
+}
+localDay(ms, "Asia/Taipei")      // "2024-03-01"
+localDay(ms, "America/New_York") // "2024-02-29"
+```
+
+能不能替每家店記一個跟 UTC 的時差，加上去再切日期就好？看看紐約開始日光節約時間的那個週末。2024 年 3 月 10 日從 UTC 早上五點開始，隔天卻是四點就換日。要是把時差寫死成 UTC−5，星期一頭一個小時的訂單全會跑到星期日。從星期日零點往後加 24 小時找下一個零點，也會算錯。
+
+到了十一月，時鐘往回撥。11 月 3 日有兩張單都寫凌晨一點半，一張帶著 `-04:00`，另一張是 `-05:00`。兩筆相隔一小時，卻該算在同一天。要是店家只傳了牆上時鐘的讀數，還得先釐清是哪一次一點半。這回從已經確定的時間點開始測。
+
+## 先讓現有寫法發揮實力
+
+做報表通常事先就知道有哪些店。我替每個時區各建一個 `Intl.DateTimeFormat`，整批做完，下一批接著用。指定 ISO 曆法、拉丁數字，年份用數值，月和日各兩位。第一種寫法從 [formatToParts](https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype.formattoparts) 按名稱取出年、月、日，再依序用連字號串起來。當地習慣先寫哪一欄、中間用什麼符號，都不影響組合順序。
+
+第二種寫法用同一個格式化物件直接呼叫 `format(ms)`。這次測的環境選瑞典語（`sv-SE`），剛好就印出想要的格式，省了走訪陣列再組字串的功夫。代價是把分組鍵的格式交給了語系資料。哪天顯示日期的慣例改了，難道要讓同一天的營收分成兩筆？
+
+開始計時前，三種寫法都得逐字答對。17 個例子涵蓋換日前最後一毫秒和零點、閏日、時差帶有 45 分鐘零頭的加德滿都，還有 Kiritimati 島跨年的瞬間。直接切 UTC 日期錯了七題，三種參賽寫法都答對了。我另外用一張只適用於 2024 年的時差表，核對每一筆產生的資料，再用 Python 的 `zoneinfo` 獨立檢查這張表和那 17 題。
+
+## 換個引擎，名次就變了
+
+每批有 4,096 個時間點，大致均勻分布在 2024 年。一組全部算紐約，另一組輪流算紐約、台北、加德滿都和 Kiritimati。每個行程先暖身三輪，再測 15 輪，每輪都打亂兩組資料和三種寫法的執行順序。計時包含轉換和把答案寫進陣列的時間。解析輸入、建立格式化物件和逐筆核對答案另外做。
+
+下表是每批花的毫秒數。各自啟動三次，每次取中位數，再取這三個數字的中間值。最後一欄的前提是顯示文字剛好符合要求。
+
+| 執行環境・時區數 | Temporal | 取欄位重組 | 直接顯示 |
+| --- | ---: | ---: | ---: |
+| Chromium · 1 | 7.70 | 10.50 | 3.40 |
+| Chromium · 4 | 7.60 | 10.70 | 3.40 |
+| SpiderMonkey · 1 | 10.81 | 6.15 | 2.89 |
+| SpiderMonkey · 4 | 9.52 | 6.24 | 2.63 |
+
+看四個時區那組。無頭模式的 Chromium 151.0.7922.173（V8 15.1.206.23）用 Temporal 花了 7.60 毫秒，取欄位重組花了 10.70 毫秒。換成獨立的 SpiderMonkey 命令列環境 JavaScript-C140.17.0，兩者就變成 9.52 和 6.24 毫秒。各自跑三次，誰快誰慢都沒變，差距卻會浮動。光看這台共用 Linux 主機上 Chromium 四個時區的 Temporal，中位數就從 7.00 到 8.70 毫秒都有。
+
+直接顯示每一組都最快。如果畫面要給瑞典讀者看，我很樂意把日期怎麼呈現交給格式化工具。要把分組鍵存下來長期用，我會自己組年月日，或用 Temporal。至於要不要為了速度換掉運作正常的舊程式，我會先拿真正的報表，在讀者會用的環境裡量一次。
+
+## 訂單上還要留什麼
+
+留下接單的時間點和當時採用的時區。如果店家搬了、時區規則改了，還得重現已經結帳的報表，就連當初認定的入帳日一起存。下次數字對不上，才有辦法分頭查訂單、店家資料和入帳規則。
+
+截至 2026 年 12 月 17 日，[TC39 把 Temporal 列為 Stage 4](https://github.com/tc39/proposal-temporal)。[Firefox 139](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/139)、[Chrome 144](https://developer.chrome.com/blog/new-in-chrome-144) 和 12 月 14 日推出的 [Safari 27.3](https://webkit.org/blog/18661/webkit-features-for-safari-27-3/) 都有官方支援紀錄。這回實測的是 Chromium 和獨立的引擎命令列環境。沒有跑 Firefox 瀏覽器、Safari 或手機，也沒量冷啟動和報表繪製。
+
+[程式、原始紀錄和重跑步驟](https://github.com/nelson-o/nelson-o.github.io/tree/0d81ee18c7cd3fcf8dd3a9d0033b82e11e091da6/docs/research/261217-local-day) 包含切 UTC 日期會算錯的例子。要從這些紀錄重算中位數，到同一版的 `docs/research/261217-local-day` 執行 `node summary.mjs` 即可。

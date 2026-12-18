@@ -1,0 +1,66 @@
+---
+title: "Which day gets the order?"
+date: 2026-12-17
+summary: "Web API benchmarks, round 3. A single order falls in two different months. Temporal and cached Intl agree on the date, but their timing order flips between engines."
+published: false
+translationKey: 261217-local-day
+tags: [web-infra, platform]
+series: web-api-benchmarks
+---
+
+Imagine a shop in Taipei that closes its books at midnight. An order comes in at `2024-02-29T16:00:00Z`. The dashboard says February. The store manager says March. Both are looking at the very same receipt.
+
+The dashboard groups orders by the first ten characters of `toISOString()`. That would be fine for a UTC report. In Taipei the clock has just struck midnight on March 1. A New York shop taking an order at that instant still has most of February 29 ahead of it. Even a perfect conversion to the viewer’s local time would put the answer at the mercy of whoever opened the report.
+
+For this fictional chain, the rule is simple. Count the order on the calendar date at the store that took it. Give the report an instant in epoch milliseconds and the store’s named time zone. Get back a string like `2024-03-01`. Now we have something specific to benchmark.
+
+## The hour that moves
+
+[Temporal](https://tc39.es/proposal-temporal/) makes the order of those decisions visible. Start with an [instant](https://tc39.es/proposal-temporal/docs/instant.html), choose the zone, then keep just the calendar date.
+
+```js
+const ms = Date.parse("2024-02-29T16:00:00Z")
+function localDay(ms, zone) {
+  return Temporal.Instant.fromEpochMilliseconds(ms)
+    .toZonedDateTimeISO(zone).toPlainDate().toString()
+}
+localDay(ms, "Asia/Taipei")      // "2024-03-01"
+localDay(ms, "America/New_York") // "2024-02-29"
+```
+
+It’s tempting to store an offset with each shop and add it before taking the date. Try that in New York over the weekend the clocks move forward. March 10, 2024 started there at 05:00 UTC. March 11 started at 04:00 UTC. A shop set permanently to UTC−5 would lose the first hour of Monday’s orders to Sunday. Adding exactly 24 hours to Sunday’s opening boundary makes the same mistake.
+
+Going the other way in November, two receipts can both say 01:30. One says `-04:00`, the other `-05:00`. They are an hour apart and belong to the same local day. If all the shop sends is a wall clock reading, finding the instant is a different problem. These measurements start after that question has been settled.
+
+## Give the existing code a fair run
+
+A report usually knows its stores in advance. I built one `Intl.DateTimeFormat` per zone and kept it across batches. Each asks for an ISO calendar, Latin digits, a numeric year and two-digit month and day. The first version reads the named fields from [formatToParts](https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype.formattoparts) and joins them in year-month-day order. It can ignore the separators and the order the formatter chose.
+
+The second version calls `format(ms)` on the very same formatter. With Swedish (`sv-SE`) locale data on these builds, the display text already looked exactly like the key. That saves a trip through the parts array. It also puts the choice of punctuation and field order in the hands of the locale data. Would you want a change in display conventions to split an existing reporting bucket?
+
+All three paths had to return the same string before the stopwatch started. I used 17 examples including the last millisecond of one day and the start of the next, leap day, Kathmandu’s 45-minute offset component and New Year in Kiritimati. The UTC shortcut got seven wrong. The three contenders passed. I also checked every generated date against a small offset schedule for 2024, then checked the schedule and examples separately with Python’s `zoneinfo`.
+
+## The same work, two different winners
+
+Each batch turned 4,096 timestamps spread across 2024 into strings. One workload stayed in New York. The other cycled through New York, Taipei, Kathmandu and Kiritimati. Each process ran three warm-up rounds and 15 measured rounds, shuffling the workloads and methods within each round. The timer included conversion and storing the results. Parsing, formatter setup and checking every output stayed outside it.
+
+These are milliseconds per batch, taking the middle of three fresh processes’ medians. The last column is the conditional display shortcut.
+
+| Runtime · zones | Temporal | Parts | Display |
+| --- | ---: | ---: | ---: |
+| Chromium · 1 | 7.70 | 10.50 | 3.40 |
+| Chromium · 4 | 7.60 | 10.70 | 3.40 |
+| SpiderMonkey · 1 | 10.81 | 6.15 | 2.89 |
+| SpiderMonkey · 4 | 9.52 | 6.24 | 2.63 |
+
+In the four-zone run, headless Chromium 151.0.7922.173 (V8 15.1.206.23) took 7.60 ms with Temporal and 10.70 with parts. In the standalone SpiderMonkey shell JavaScript-C140.17.0 the same comparison went the other way, 9.52 versus 6.24. That ordering held in every process. The size of the gap moved around. Even Chromium’s four-zone Temporal medians ranged from 7.00 to 8.70 ms on this shared Linux machine.
+
+Direct formatting won every row on these inputs. For a Swedish date label I’d happily let the formatter choose the presentation. For a durable grouping key I’d keep the explicit fields or use Temporal. I wouldn’t replace a working formatter on speed grounds without running the actual report on the engines that matter to its readers.
+
+## What to keep with the receipt
+
+Keep the instant and the zone used for the decision. If a closed report has to reproduce the original attribution even after a shop moves or time-zone rules change, keep the assigned date as well. When a total looks odd, those three values let you ask whether the order changed, the shop changed or the reporting rule changed.
+
+As of December 17, 2026, [TC39 lists Temporal at Stage 4](https://github.com/tc39/proposal-temporal). The release records cover [Firefox 139](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/139), [Chrome 144](https://developer.chrome.com/blog/new-in-chrome-144) and, on December 14, [Safari 27.3](https://webkit.org/blog/18661/webkit-features-for-safari-27-3/). I measured one Chromium browser and one shell. Firefox, Safari, mobile devices, cold startup and rendering a report remain unmeasured.
+
+The [fixture, raw samples and rerun instructions](https://github.com/nelson-o/nelson-o.github.io/tree/0d81ee18c7cd3fcf8dd3a9d0033b82e11e091da6/docs/research/261217-local-day) include the failing UTC control. To recalculate the medians from that checkout, run `node summary.mjs` inside `docs/research/261217-local-day`.
