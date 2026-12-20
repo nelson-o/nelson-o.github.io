@@ -1,0 +1,76 @@
+---
+title: "重试次数的类型，该让 Collector 来改吗？"
+date: 2026-12-20
+summary: "两个版本的程序上报了不同类型的重试次数。我在本地给 OpenTelemetry 送了 13 条日志，本来只有三条达到阈值，统一转成整数后却数出了七条。"
+published: false
+translationKey: 261220-collector-types
+tags: [platform]
+---
+
+假设有个仓库，每打好一个包裹，系统就打印一张面单。值班人员会留意有多少个打印任务重试了至少三次。最近，团队在给打印机分批切换新版程序。刚切了一半，看板上的数字就开始往上涨。
+
+翻出两条任务完成日志，一条写着 `"3"`，另一条写着 `3`。看板的查询只统计整数。这样一来，每迁移一台打印机，原来漏掉的任务就可能被算进来。哪怕打印机和昨天一样好用，曲线也能走高。
+
+先别忙着调告警阈值。我想分别问问两边的开发人员，第一遍就打出来的面单，日志里会填几？
+
+## 先从一次就成功的任务问起
+
+在这个虚构的例子里，双方的答案都是零。每个任务完成时写一条日志，`job.retries` 只统计第一次之后又试了几次。队列最多允许重试 99 次。老版本用十进制字符串表示，前面不补零。新版本用整数。
+
+知道两边数的是同一件事，平台团队才有条件临时处理格式差异。要是新版的答案是一呢？也许它把第一次也算进去了。看起来减一就行，可要是打印机掉线，重新连上算不算又试了一次？只有负责埋点的人能顺着程序查清楚。Collector 拿到一个数，没法还原当时执行的是哪个操作。
+
+即使口径一致，这条规则也未必值得放进公共管道。如果只有一张图要改，查询语言又能识别类型，我会先在查询里解决。这里还有一条单独的告警规则，老版本一时也发不了版。两处都要在同一天按同一套口径统计，在分流之前做一次转换才有意义。
+
+## 真正影响结果的几次转换都成功了
+
+2026 年 12 月 15 日，OpenTelemetry [公布了 Transform Processor 的 v1 稳定性承诺](https://opentelemetry.io/blog/2026/transform-processor-v1/)。从模块 v1.6.0 开始，日志、链路追踪和指标均达到稳定级别。处理器的配置和既有行为在 1.x 期间有兼容性保证。OTTL 标准函数遵循自己的 v1 承诺，实验性函数仍可能变化。至于仓库怎么算重试，还得看业务双方的约定。
+
+我在本地运行了 Linux amd64 版的 [Collector 0.167.0](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0)。`otelcol components` 显示其中的 Transform Processor 为 v1.6.0。我把一批合成日志通过 OTLP/HTTP 发到本机回环地址，再检查文件导出器写出的 JSON。只有 `panel.retries` 是整数且大于等于三，才记为一次命中。整个过程没有接入实际的看板或告警系统。
+
+下面按顺序列出了全部输入。引号表示字符串。第 5 条缺少重试次数，但带着上一次留下的 `panel.retries`，值为 8。
+
+```text
+worker-v1   "3"   "0"   "03"   "unknown"   missing
+worker-v2    3     0     99      100        -1    true    3.9    "3"
+```
+
+第一轮先清除预留的输出字段，再对每条输入调用 [OTTL 的 Int 函数](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/pkg/ottl/ottlfuncs/README.md#int)。13 条日志都收到了，一数竟有七条命中。老版本的 `"03"`、超过上限的 100 和新版误发的字符串 `"3"` 都被接纳了。还有一个 3.9，截去小数部分之后，刚好踩在阈值上。
+
+再看一眼没命中的记录。布尔值 `true` 变成了 1，光核对告警数量，永远发现不了这个问题。倒是 `"unknown"` 转换失败时打了一条警告。哪怕值班同事把警告全看完了，也找不出多算的四条，因为这四次转换都成功了。
+
+## 把输入条件写进规则里
+
+我保留了原始字段，另外给看板和告警预留一个字段。下面是实际用过的处理器配置片段。它所在的管道只接收这两个版本的任务完成日志。第一条语句会清理每条记录里的同名输出字段，直接照搬到其他服务共用的管道，可能会删掉别人的数据。
+
+```yaml
+processors:
+  transform/retries:
+    error_mode: ignore
+    log_statements:
+      - delete_key(log.attributes, "panel.retries")
+      - >-
+        set(log.attributes["panel.retries"], Int(log.attributes["job.retries"]))
+        where resource.attributes["service.name"] == "worker-v1"
+        and IsString(log.attributes["job.retries"])
+        and IsMatch(log.attributes["job.retries"], "^(0|[1-9][0-9]?)$")
+      - >-
+        set(log.attributes["panel.retries"], log.attributes["job.retries"])
+        where resource.attributes["service.name"] == "worker-v2"
+        and IsInt(log.attributes["job.retries"])
+        and log.attributes["job.retries"] >= 0
+        and log.attributes["job.retries"] <= 99
+```
+
+我在[处理器配置](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/transformprocessor/README.md)里明确选择了 `ignore`，让执行出错的语句留下警告，后续处理可以继续。因此测试里除了核对每个整数，还要检查哪些记录应该根本没有输出字段。
+
+加上这些条件，第 1、2、6、7、8 条依次得到了整数 3、0、3、0、99。剩下八条都没有这个字段，第 5 条带来的 8 也被清除了。13 个记录编号各出现一次，原字段的值和类型保持不变。最后只有三条命中。
+
+这时我会在看板上再加一组数字。按版本分开列出完成的任务总数，以及其中有多少条具备有效的重试次数。这批测试数据刻意塞进了不少异常值，13 条里只有五条可用。要是线上也是这个比例，再低的告警数也让人放心不下。明确记录的零说明一次就成功了。缺失的字段要是也按零算，漏报最多的程序反倒能交出最好看的成绩。
+
+## 先演练怎么撤掉它
+
+我在对比前后各跑了一遍没有处理器的管道，那个过期的 8 两次都回来了。这给回滚顺序提了个醒。告警如果还在读衍生字段，直接撤掉转换，上游带来的旧值就能重新参与判断。
+
+我会留着原查询，先让新查询跑一段时间，只对比结果，暂时不发通知。等值班团队确认多少任务有可靠数据，再决定是否切换。需要回滚时，先把看板和告警都切回原查询，明确告诉值班人员它仍会漏掉旧版的字符串，然后撤掉处理器。重放只能验证今后进来的数据会怎样，已经写入索引的记录得单独处理。
+
+等老版本下线、积压的旧任务也跑完，再用一个完整的打印周期核对原字段和衍生字段。逐一解释差异之后，两个查询就可以直接读原字段，Collector 里的临时规则也可以删了。最后我想留在程序里的测试只有一个很朴素的要求。第一遍就打印成功，重试次数必须是零。

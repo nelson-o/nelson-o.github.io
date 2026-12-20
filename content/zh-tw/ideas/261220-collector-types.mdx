@@ -1,0 +1,76 @@
+---
+title: "重試次數的型別，該交給 Collector 修嗎？"
+date: 2026-12-20
+summary: "兩支程式記錄重試次數的方式不同。我用 OpenTelemetry 在本機重播 13 筆資料，看看為什麼原本只有三筆達到門檻，一轉型卻變成七筆。"
+published: false
+translationKey: 261220-collector-types
+tags: [platform]
+---
+
+假設有一座倉庫，每包好一件貨，系統就會印出一張出貨單。值班同事平常會看一個數字，今天有多少件工作重試了至少三次？最近團隊陸續把印表機交給新版程式管理。才換到一半，儀表板上的數字就開始往上爬。
+
+挑兩筆列印完成的紀錄來看，一筆寫的是 `"3"`，另一筆是 `3`。偏偏儀表板的查詢只算整數。每多換一台印表機，原本查不到的工作就有機會被算進來。光看這條曲線，還真看不出來印表機有沒有變得比較難用。
+
+這時候我會先把調整告警門檻的事擱著，分頭問維護兩版程式的同事，第一次就印成功，這個欄位會填多少？
+
+## 先問清楚零代表什麼
+
+在這個假想案例裡，兩邊都回答零。每件工作結束時各留一筆紀錄，`job.retries` 從第二次嘗試才開始算，佇列最多允許重試 99 次。舊版把次數寫成十進位字串，前面不補零。新版直接寫整數。
+
+兩邊的算法一致，平台團隊才有把握暫時接手格式轉換。換個情境，假如新版的答案是一，可能連第一次都算進去了。那就減一吧？先別急。連線斷掉，重新連上同一台印表機，到底算不算多試一次？程式知道自己走過哪一段流程，Collector 收到的卻只剩下一個數字。這件事得回到記錄事件的地方釐清。
+
+即使算法相同，我也會先看看有幾個地方要用。如果只有一張圖，而且查詢語言能判斷型別，在那裡調整可能就夠了。這次還有一條獨立的告警規則會把人叫醒，舊版程式又得等下一個發版窗口。讓兩邊在資料分流前共用一條暫時的規則，才有實際好處。
+
+## 轉得過去的值，反而最容易漏看
+
+OpenTelemetry 在 2026 年 12 月 15 日[宣布 Transform Processor 進入穩定階段](https://opentelemetry.io/blog/2026/transform-processor-v1/)。從模組 v1.6.0 起，日誌、追蹤和指標都在支援範圍內。1.x 對設定與既有行為有相容性承諾，OTTL 的標準函式另有自己的 v1 保證，實驗性函式仍可能改變。至於倉庫怎麼算重試次數，還是得由產生紀錄的人說清楚。
+
+我在 Linux amd64 上跑的是 [Collector 0.167.0](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0)，用 `otelcol components` 確認裡面的 Transform Processor 是 v1.6.0。我透過本機回送介面的 OTLP/HTTP 接收端送進一批合成資料，再讀取檔案匯出器寫出的 JSON。只有 `panel.retries` 是整數且至少為三，才算達到門檻。過程中沒有接上真正的儀表板或告警服務。
+
+下面就是全部 13 筆輸入，從左到右接著編號。加引號的是字串。第五筆缺少重試次數，卻帶著一個舊的 `panel.retries`，值是 8。
+
+```text
+worker-v1   "3"   "0"   "03"   "unknown"   missing
+worker-v2    3     0     99      100        -1    true    3.9    "3"
+```
+
+第一次我先清掉保留給儀表板的欄位，再把每筆輸入都交給 [OTTL 的 Int 函式](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/pkg/ottl/ottlfuncs/README.md#int)。13 筆都送了出來，卻有七筆達到門檻。多出來的四筆很好認。舊版補了零的字串、新版超過上限的 100、以及新版本來就不該送出的字串，都被當成有效次數。最後一筆來自 3.9，小數部分被截掉，正好變成三。
+
+還有一筆更難發現。布林值 `true` 變成了 1，離門檻還遠，只檢查告警筆數根本看不出來。`"unknown"` 轉換失敗時倒是留下了一則警告。假如只盯著錯誤訊息，最影響數字的那四筆反而會從眼前溜過去。
+
+## 讓查詢有個能放心讀的欄位
+
+我保留原始欄位，另外約定一個只給這張圖和告警使用的名稱。以下是實際跑過的處理器設定片段。這條管線專門接收兩版程式的列印完成紀錄。第一行敘述會刪掉每筆資料裡原有的輸出欄位，所以套用範圍很重要。
+
+```yaml
+processors:
+  transform/retries:
+    error_mode: ignore
+    log_statements:
+      - delete_key(log.attributes, "panel.retries")
+      - >-
+        set(log.attributes["panel.retries"], Int(log.attributes["job.retries"]))
+        where resource.attributes["service.name"] == "worker-v1"
+        and IsString(log.attributes["job.retries"])
+        and IsMatch(log.attributes["job.retries"], "^(0|[1-9][0-9]?)$")
+      - >-
+        set(log.attributes["panel.retries"], log.attributes["job.retries"])
+        where resource.attributes["service.name"] == "worker-v2"
+        and IsInt(log.attributes["job.retries"])
+        and log.attributes["job.retries"] >= 0
+        and log.attributes["job.retries"] <= 99
+```
+
+這裡明確採用[處理器設定](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/transformprocessor/README.md)裡的 `ignore`。敘述執行失敗時可以記下警告，繼續處理。既然資料還會往下走，測試就要逐筆核對輸出，連哪些紀錄應該完全沒有這個欄位也要寫清楚。
+
+加上條件後，第 1、2、6、7、8 筆依序得到整數 3、0、3、0、99。其餘八筆都沒有這個欄位，第五筆的舊值 8 也清掉了。13 個識別碼各出現一次，原始重試次數的值和型別都保留下來，最後有三筆符合條件。
+
+只有五筆能用，光看三筆達標很容易誤判。這批資料是我刻意挑了許多異常值來測的。真的要切換時，我會分版本列出完成的工作總數，以及其中有幾筆拿得到有效次數。明確寫零的要算進去，沒寫的得另外查。兩種都當零，最常漏報的程式反而會讓它負責的印表機看起來最穩。
+
+## 先試一次把規則拿掉
+
+測試前後，我各跑了一次沒有接上處理器的管線。兩次都看得到第五筆的 8。這也決定了復原順序。要是告警還在讀衍生欄位就先拆掉規則，上游傳來的舊值又能直接影響值班同事。
+
+我會先保留舊查詢，讓新查詢只比對數字，暫時不要發通知。等值班團隊確認資料涵蓋率夠了，再一起切換。萬一得退回去，先讓儀表板和告警都改回原查詢，也把它看不到舊版字串的限制交代清楚，接著才移除轉換。重播能驗證接下來的資料會怎麼走，已經寫進索引的紀錄還在原地。
+
+等舊版退場，佇列裡的舊工作也處理完，我會拿一個完整列印週期來比對原始欄位和衍生欄位。差異都有了解釋，再把兩個查詢切回來源，刪掉 Collector 裡的規則。最後留在程式裡的測試很簡單。第一次就印成功，重試次數一定要是零。
