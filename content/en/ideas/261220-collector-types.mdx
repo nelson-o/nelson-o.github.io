@@ -1,0 +1,76 @@
+---
+title: "Should the Collector fix a retry count?"
+date: 2026-12-20
+summary: "Two workers disagree on a field type. A local OpenTelemetry test shows why seven jobs appear to cross a threshold when only three qualify."
+published: false
+translationKey: 261220-collector-types
+tags: [platform]
+---
+
+Imagine a warehouse that prints a shipping label as soon as an order is packed. Its dashboard counts jobs that needed at least three retries. The team is moving work from an old print worker to a new one. Halfway through the move, the number on the dashboard starts climbing.
+
+The person on call opens two completion logs. One says `"3"` and the other says `3`. Their dashboard query only counts integers. Every time the team moves another printer to the new worker, a few more jobs become visible to that query. The printers could be running exactly as well as they were yesterday.
+
+I’d hold off on changing the alert threshold. First I’d ask both teams what the first successful print looks like.
+
+## What does zero mean?
+
+In this fictional system, both teams say zero. Each worker emits one completion record per job, and `job.retries` counts attempts **after** the first. The queue permits up to 99 retries. The old worker writes the count as a decimal string without leading zeros. The new worker writes an integer.
+
+That agreement gives the platform team enough information to handle the difference temporarily. Now suppose the second team had answered “one.” Its field might count all attempts. Subtracting one sounds easy until someone asks whether reconnecting to a printer counts as another attempt. The instrumentation owner can see which operation ran. The Collector sees the value the worker chose to send. I’d send that question back to the worker team before combining the counts.
+
+There’s a practical choice even when both teams agree. If the dashboard is the only reader and its query language can check types, I’d try a local query first. In this example the dashboard and a separate paging rule need the same answer, and the old worker ships on a slower schedule. That’s where I’d consider one temporary rule on the path they share.
+
+## A conversion that looks convincing
+
+On December 15, 2026, OpenTelemetry [announced stable support](https://opentelemetry.io/blog/2026/transform-processor-v1/) for logs, traces and metrics in the Transform Processor starting with module v1.6.0. Its 1.x compatibility promise covers configuration and established behavior. Standard OTTL functions have their own v1 guarantee. Experimental functions can still change. None of those promises tells us how a warehouse counts retries.
+
+I ran the Linux amd64 [Collector 0.167.0 release](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.167.0) locally. The `otelcol components` command identified Transform Processor v1.6.0. I sent one synthetic batch over OTLP/HTTP to a loopback receiver and inspected the file exporter’s JSON. I counted an output only when `panel.retries` had an integer value of at least three. No dashboard or paging service was involved.
+
+Here’s the entire batch, in order. Quoted values are strings. The fifth record has no input count and arrives with a stale `panel.retries` of 8.
+
+```text
+worker-v1   "3"   "0"   "03"   "unknown"   missing
+worker-v2    3     0     99      100        -1    true    3.9    "3"
+```
+
+For a first pass I cleared the reserved output field and applied [OTTL’s Int converter](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/pkg/ottl/ottlfuncs/README.md#int) to every input. All 13 records came out. Seven met the threshold. The converter accepted the padded string, the out-of-range 100 and the string from the new worker. It also truncated 3.9 to 3. Those four extra hits looked just as credible as the three I expected.
+
+One more value worried me. The boolean `true` became 1. It missed this threshold, so a test that checked only the number of alerts would never catch it. The conversion of `"unknown"` produced a warning. Counting warnings alone would miss the successful conversions that caused the biggest discrepancy.
+
+## Give the dashboard a field it can trust
+
+I kept the original attribute and reserved a second name for this one panel and its alert. The following processor fragment ran in a dedicated pipeline containing only completion logs from these two workers. That restriction matters because the first statement clears the output on every record it receives.
+
+```yaml
+processors:
+  transform/retries:
+    error_mode: ignore
+    log_statements:
+      - delete_key(log.attributes, "panel.retries")
+      - >-
+        set(log.attributes["panel.retries"], Int(log.attributes["job.retries"]))
+        where resource.attributes["service.name"] == "worker-v1"
+        and IsString(log.attributes["job.retries"])
+        and IsMatch(log.attributes["job.retries"], "^(0|[1-9][0-9]?)$")
+      - >-
+        set(log.attributes["panel.retries"], log.attributes["job.retries"])
+        where resource.attributes["service.name"] == "worker-v2"
+        and IsInt(log.attributes["job.retries"])
+        and log.attributes["job.retries"] >= 0
+        and log.attributes["job.retries"] <= 99
+```
+
+The [processor configuration](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.167.0/processor/transformprocessor/README.md) explicitly uses `ignore` so that a failed statement can be logged while processing continues. That makes checking the output especially important. I’d put an assertion on every record, including the ones that should leave the panel field absent.
+
+With the guarded rule, records 1, 2, 6, 7 and 8 carried integers 3, 0, 3, 0 and 99 respectively. The other eight had no panel field. The stale 8 disappeared. All 13 record IDs survived exactly once and every original retry value kept its type. Three jobs qualified.
+
+Five usable counts out of thirteen would be a terrible basis for a quiet green dashboard. I deliberately packed this batch with bad inputs. In a rollout I’d show the number of completions with a usable count beside the total, split by worker. An explicit zero belongs in the first number. An absent count deserves investigation. Treating both as zero could make a broken producer look like the most reliable printer in the building.
+
+## Rehearse taking the rule out
+
+I ran the same batch with the processor disconnected, both before the comparison and after it. Both times the stale 8 came through. That’s a useful warning for a rollback plan. If I remove the rule while the pager still reads the derived field, a producer can supply a value the rule used to clear.
+
+I’d keep the old query available, compare the new counts without paging and agree with the on-call team on the coverage they need before switching. To roll back, return both readers to the previous query first, with its known blind spot for old strings. Then remove the transform. Replaying the batch checks future processing. It can’t repair records already indexed.
+
+Once the old worker has retired and its queued jobs have drained, I’d compare the direct and derived counts over a full printing cycle. I’d move both readers to the source field only after accounting for every difference. Then the Collector rule can go away. The test I’d keep with the worker is the simplest one of all. A label printed on the first try must report zero retries.
