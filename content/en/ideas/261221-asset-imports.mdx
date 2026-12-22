@@ -1,0 +1,84 @@
+---
+title: "TypeScript accepted the import. Where’s the file?"
+date: 2026-12-21
+summary: "Web API benchmarks, round 4. TypeScript 7.1 can distinguish a request for text from a request for bytes. A six-byte file shows what you still need to test in the package."
+published: false
+translationKey: 261221-asset-imports
+tags: [web-infra, delivery]
+series: web-api-benchmarks
+---
+
+Imagine a small program that prints the cards next to pastries in a bakery. Someone asks if they can change the wording without editing the program. Easy enough. Put the name in `card.txt` and have the program read it.
+
+```ts
+import item from "./card.txt" with { type: "text" };
+console.log(item.trim());
+```
+
+I tried that with a file containing `Café` and a single line feed. Running the source printed `Café`. TypeScript checked the program and emitted JavaScript. Running that JavaScript from the output directory failed with `Module not found`.
+
+Here’s the part I’d want to see in a build review. I copied just `card.txt` into the output directory and ran the same JavaScript again. It printed `Café`. The JavaScript was byte for byte identical across the two runs.
+
+That little experiment is a useful way into [TypeScript 7.1’s December 17 release](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/). The compiler can now use import attributes when matching an ambient module declaration. That gives it a better answer to a question the bakery is about to ask. Can the same file supply a name for the card and the original bytes for a printer test?
+
+## One file, two requests
+
+I used the previous stable compiler, 7.0.2, and the new one, 7.1.2, in an isolated directory. Both checked the same consumer under strict settings, with ESNext modules and bundler resolution. I started with a declaration that’s easy to find in projects that import assets.
+
+```ts
+declare module "*.txt" { const x: string; export default x; }
+```
+
+This tells TypeScript what a matching import supplies. The first consumer worked with both compilers. Then I changed the consumer to ask for bytes and print the whole byte sequence.
+
+```ts
+import item from "./card.txt" with { type: "bytes" };
+console.log(JSON.stringify(Array.from(item.subarray(0))));
+```
+
+Both compilers reported `TS2339` on `subarray`. As far as the declaration was concerned, I had a string. What really bothered me was the reverse test. I left the request for bytes in place and put `item.trim()` back. Both compilers accepted it.
+
+A reviewer looking only at the first failure might add a type assertion at the call site. That leaves the second program looking perfectly reasonable. I’d rather have the declaration describe the choice that changes what the caller receives.
+
+## The old declaration can undo part of the migration
+
+I replaced the wildcard above with two alternatives in the same `assets.d.ts` file.
+
+```ts
+declare module "*.txt" with { type: "text" } {
+  const x: string;
+  export default x;
+}
+declare module "*.txt" with { type: "bytes" } {
+  const x: Uint8Array;
+  export default x;
+}
+```
+
+TypeScript 7.0.2 stopped in the declaration file with `TS1005`. That’s a syntax failure. It doesn’t tell us whether that compiler would have accepted the consumer under the new rules.
+
+With 7.1.2, the text consumer and the byte consumer both passed. The mistaken `trim()` call now got `TS2339`. I also tried removing the attribute entirely and changing its value to `"image"`. Both got `TS2307`, even with the file sitting right there. If you see that diagnostic, take a look at the declaration and the requested form before spending an afternoon debugging the path.
+
+Then I put the old declaration back **alongside** the new ones. That’s a plausible halfway point in a shared codebase. People upgrade the declarations in one package and leave a catch-all in another to avoid breaking existing callers.
+
+The byte request still got the right type. The tests for the missing and unsupported attributes both went green, too. Those last two were supposed to fail. In this fixture the old wildcard gave them a way through. A test suite with only successful imports would have missed that change.
+
+## Let the loader answer for itself
+
+For the runtime side I used [Deno 2.9.9](https://github.com/denoland/deno/releases/tag/v2.9.9) on Linux x64, with `--no-check` so its bundled type checker had no vote. I ran each source twice, once with the usual loader settings and once with `--unstable-raw-imports`. Both used `--no-config --cached-only` and local files.
+
+The text request worked either way. The plain run rejected the byte request as unsupported. With the flag, it printed `[67,97,102,195,169,10]`. The two bytes for `é` and the final line feed make this a better test than a name made of ASCII letters alone. The text consumer deliberately trims the line ending. The printer test wants it left in.
+
+The flag also let the mistaken byte consumer reach the line that called `trim()`. It failed there with a TypeError. Without the flag it had stopped earlier, while loading the module. That distinction matters if you’re trying to decide whether to fix the program or its launch command. [Deno’s documentation](https://docs.deno.com/examples/importing_text/) describes the different support levels for text and bytes.
+
+## Test the directory that leaves the build
+
+One more edit made the limits of the compiler check particularly clear. I changed `card.txt` to `crad.txt`, kept the text attribute and left the real file alone. The qualified declarations still passed on 7.1.2. Deno couldn’t find the file in either mode. The typo still ended in `.txt`.
+
+The original failure was a little harder to spot because the spelling was correct. I used 7.1.2 to emit the valid text example into a clean `dist` directory. It contained only `main.js`. The relative import was now asking for a neighbor of that file. Having the right neighbor beside `main.ts` had made the source test pass.
+
+For this program I’d keep two checks in the release process. One belongs with the declarations. A byte consumer should be able to take a subarray, and it should fail type checking if it tries to trim a string. The other belongs with whoever assembles the release. Start the program from the exact directory that will be handed over, using the intended runtime flags, and compare what it prints with the expected label. If a bundler embeds the label, that same check can still work without demanding a separate text file.
+
+The [executable fixture and recorded results](https://github.com/nelson-o/nelson-o.github.io/tree/12d1a0a7369a530363912fb9e7260969e1fef8a2/docs/research/261221-asset-imports) cover six source cases, the two compiler versions and the emitted program before and after the file copy. I repeated the comparison in a fresh installation. This tests one local runtime and a plain compiler output directory. It says nothing about the speed of either compiler or how a particular browser or bundler packages assets.
+
+The change I’d ask for in the bakery’s build is small. Give the person updating the card a way to print it from the finished package. That catches the missing file today. Tomorrow it could catch a perfectly valid package that still says yesterday’s pastry.

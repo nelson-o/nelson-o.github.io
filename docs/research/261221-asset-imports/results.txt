@@ -1,0 +1,61 @@
+deno 2.9.9 (stable, release, x86_64-unknown-linux-gnu)
+v8 15.8.62.23-rusty
+typescript 6.0.3
+tsc 7.0.2 7.1.2
+
+text import item from "./card.txt" with { type: "text" }; console.log(item.trim());
+7.0.2 plain 0 OK
+7.1.2 plain 0 OK
+7.0.2 qualified 1 assets.d.ts(1,24): error TS1005: ';' expected.
+7.1.2 qualified 0 OK
+7.1.2 both 0 OK
+deno main.ts default 0 Café
+deno main.ts raw 0 Café
+emitted main.js 9269185afabe0dac8d47c1e48df0f0dbfc742f58fee56097c581382ffaf4f97a
+deno dist/main.js default 1 error: Module not found "file:///fixture/dist/card.txt".
+deno dist/main.js default 0 Café
+
+bytes import item from "./card.txt" with { type: "bytes" }; console.log(JSON.stringify(Array.from(item.subarray(0))));
+7.0.2 plain 1 main.ts(2,44): error TS2339: Property 'subarray' does not exist on type 'string'.
+7.1.2 plain 2 main.ts(2,44): error TS2339: Property 'subarray' does not exist on type 'string'.
+7.0.2 qualified 1 assets.d.ts(1,24): error TS1005: ';' expected.
+7.1.2 qualified 0 OK
+7.1.2 both 0 OK
+deno main.ts default 1 error: The import attribute type of "bytes" is unsupported.
+deno main.ts raw 0 [67,97,102,195,169,10]
+
+misuse import item from "./card.txt" with { type: "bytes" }; console.log(item.trim());
+7.0.2 plain 0 OK
+7.1.2 plain 0 OK
+7.0.2 qualified 1 assets.d.ts(1,24): error TS1005: ';' expected.
+7.1.2 qualified 2 main.ts(2,18): error TS2339: Property 'trim' does not exist on type 'Uint8Array<ArrayBufferLike>'.
+7.1.2 both 2 main.ts(2,18): error TS2339: Property 'trim' does not exist on type 'Uint8Array<ArrayBufferLike>'.
+deno main.ts default 1 error: The import attribute type of "bytes" is unsupported.
+deno main.ts raw 1 error: Uncaught (in promise) TypeError: item.trim is not a function
+
+omitted import item from "./card.txt"; console.log(item.trim());
+7.0.2 plain 0 OK
+7.1.2 plain 0 OK
+7.0.2 qualified 1 assets.d.ts(1,24): error TS1005: ';' expected.
+7.1.2 qualified 2 main.ts(1,18): error TS2307: Cannot find module './card.txt' or its corresponding type declarations.
+7.1.2 both 0 OK
+deno main.ts default 1 error: Expected a JavaScript or TypeScript module, but identified a Unknown module. Importing these types of modules is currently not supported.
+deno main.ts raw 1 error: Expected a JavaScript or TypeScript module, but identified a Unknown module. Importing these types of modules is currently not supported.
+
+wrong import item from "./card.txt" with { type: "image" }; console.log(item.trim());
+7.0.2 plain 0 OK
+7.1.2 plain 0 OK
+7.0.2 qualified 1 assets.d.ts(1,24): error TS1005: ';' expected.
+7.1.2 qualified 2 main.ts(1,18): error TS2307: Cannot find module './card.txt' or its corresponding type declarations.
+7.1.2 both 0 OK
+deno main.ts default 1 error: The import attribute type of "image" is unsupported.
+deno main.ts raw 1 error: The import attribute type of "image" is unsupported.
+
+typo import item from "./crad.txt" with { type: "text" }; console.log(item.trim());
+7.0.2 plain 0 OK
+7.1.2 plain 0 OK
+7.0.2 qualified 1 assets.d.ts(1,24): error TS1005: ';' expected.
+7.1.2 qualified 0 OK
+7.1.2 both 0 OK
+deno main.ts default 1 error: Module not found "file:///fixture/crad.txt".
+deno main.ts raw 1 error: Module not found "file:///fixture/crad.txt".
