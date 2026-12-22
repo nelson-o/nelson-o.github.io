@@ -1,0 +1,50 @@
+---
+title: "按下返回键，还能显示刚才的票价吗？"
+date: 2026-12-22
+summary: "Web API 实测第五期。报价只保留三秒，四秒后浏览器恢复了原页面，超时信号却还没触发。这个时候，该给用户看什么？"
+published: false
+translationKey: 261222-timeout-return
+tags: [web-infra, platform]
+series: web-api-benchmarks
+---
+
+假设你在一个订票网站上看到了 42 元的票价，网站给你三秒钟确认。你点开购票须知，花了四秒钟才看完。按下返回键，浏览器从缓存里恢复了刚才的页面，内存里还存着那笔报价。页面该把 42 元填回去吗？
+
+有个很顺手的写法。拿到报价就设好 `AbortSignal.timeout(3000)`，显示之前检查一下 `signal.aborted`。这次实验有三次回来的时候已经过期，单凭这个条件，三次都会放行。等自动化测试再来读信号，很可能已经看不出当时为什么会放行了。
+
+## 先确认回到的是原来那一页
+
+我在本机搭了两个页面。点 Start 开始计时，把虚构的票价 42 留在内存里。点 Details 进入详情页，由浏览器外的 Node 等一会儿，再让浏览器后退。这里没有正在进行的 fetch，这样就不用猜网络响应的快慢会怎样影响结果。
+
+头三次跑下来，地址栏都没问题，页面却一次也没恢复。[Playwright 1.59.1](https://github.com/microsoft/playwright/blob/v1.59.1/packages/playwright-core/src/server/chromium/chromiumSwitches.ts) 默认会带上 `--disable-back-forward-cache` 启动 Chromium。每次后退，浏览器都重新加载了一份文档，跟主动刷新一样。自然也就找不到原来的计时器了。
+
+我继续用同一份完整版 Chromium，只去掉这一个启动参数。接下来，只有两项证据都齐了才算恢复成功。[`pageshow` 事件](https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-pagetransitionevent-persisted) 的 `persisted` 必须为真。页面最初随机生成、只存在内存里的标识，也得跟 Node 离开前读到的一致。页面在处理事件时就把判断记录下来，测试程序稍后再读也不会错过。
+
+## 只差几毫秒，答案就变了
+
+页面一直在前台时，三次超时回调都在启动后 3,001 毫秒执行。短暂离开的三次，Node 等了大约半秒，页面分别在第 671、608、604 毫秒决定显示 42 元，都还来得及。
+
+等四秒再返回，页面做判断的时间分别是第 4,082、4,100、4,108 毫秒。三次超时信号都还没触发，拦住报价的是本地算好的截止时间。又分别过了 3.5、3.0、1.7 毫秒，监听 abort 的函数才记录到 `TimeoutError`。这段间隔用页面自己的单调时钟测量，包含处理函数执行的时间。下次运行，未必还会留出这几毫秒。
+
+按照 [DOM 规范](https://dom.spec.whatwg.org/#dom-abortsignal-timeout)，等待由 HTML 负责，之后才把触发中止信号的任务放进队列。对于窗口，[HTML 的计时规则](https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#run-steps-after-a-timeout) 会累计文档处于完全活动状态的时间，允许中断。查阅时两份规范的更新日期都是 2026 年 12 月 21 日。要是离开时暂停，回来后接着等完剩下的将近三秒，那应该比实测久得多。回调记录能说明这个版本先执行了哪一步，单靠它还没法推断引擎内部怎么计时，也不足以判定是否符合规范。
+
+## 把检查放在更新价格的地方
+
+点 Start 的时候，把 `deadline` 设为 `Date.now() + 3000`，只算一次。等异步操作都结束了，临到更新票价时，我会这样判断。
+
+```js
+function showIfCurrent(quote, current, output) {
+  if (quote !== current) return
+  if (quote.signal.aborted || Date.now() >= quote.deadline) {
+    output.textContent = "—"
+    return
+  }
+  output.textContent = quote.value
+}
+```
+
+即便很快就回来，也得先看是不是同一笔报价。有一组对照先把报价换成了 47 元，旧回调没有覆盖新价格。另一组先手动取消，`AbortSignal.any` 合成的信号已经报了 `AbortError`，超时信号还没触发。两组各跑三次都通过了。
+
+显示时有效的报价，留在屏幕上也会过期。恢复页面和用户确认时都要再检查。设备时间可能被调整，接单的服务仍然要自行核实有效期。客户端中止操作，也说明不了服务器已经处理到了哪一步。
+
+[两页示例、复现命令和 21 条记录](https://github.com/nelson-o/nelson-o.github.io/tree/6dfdecd0a6017487e54cd2404c7855416eddcde5/docs/research/261222-timeout-return) 用的是 Node 24.22.2 和无头模式的 Debian Chromium 151.0.7922.173。这一期只在一款浏览器上测了本地的显示逻辑，没有测真实请求、后台标签页或其他引擎。要给这个场景写回归测试，我会检查用户按下返回键的那一刻，页面究竟允许哪个价格出现在屏幕上。

@@ -1,0 +1,50 @@
+---
+title: "按了上一頁，還能顯示剛才的票價嗎？"
+date: 2026-12-22
+summary: "Web API 實測第五回。報價只保留三秒，四秒後回到原頁，Chromium 裡的逾時訊號卻還沒觸發。這時候，畫面該顯示什麼？"
+published: false
+translationKey: 261222-timeout-return
+tags: [web-infra, platform]
+series: web-api-benchmarks
+---
+
+假設有個訂票網站，票價 42 元，給你三秒鐘確認。你點進去看票種說明，光是讀完就花了四秒。按下「上一頁」，剛才的頁面從快取還原，記憶體裡還留著那筆報價。現在該把 42 元填回畫面嗎？
+
+很容易想到一個省事的寫法。拿到報價就設好 `AbortSignal.timeout(3000)`，要顯示之前看一下 `signal.aborted`。這次實驗有三次超過期限才回來，單靠這個判斷，三次都會放行。更麻煩的是，等測試程式來讀訊號，可能已經看不出當時為什麼會放行了。
+
+## 回來的真是剛才那一頁嗎？
+
+我在本機做了兩個頁面。按 Start 啟動計時，把虛構的票價 42 存在記憶體裡。點 Details 離開後，由瀏覽器外的 Node 等一段時間，再請瀏覽器回上一頁。這裡沒有等待中的 fetch，先把網路回應的快慢排除在外。
+
+一開始跑了三次，網址都對，卻沒有一次真的還原。[Playwright 1.59.1](https://github.com/microsoft/playwright/blob/v1.59.1/packages/playwright-core/src/server/chromium/chromiumSwitches.ts) 預設帶著 `--disable-back-forward-cache` 啟動 Chromium。每次回去都跟直接重新整理一樣，載入了新文件，原先設的計時器也就無從查起。
+
+接著沿用同一份完整版 Chromium，只拿掉這個參數。這次得有兩個證據才算還原成功。[`pageshow` 事件](https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-pagetransitionevent-persisted) 的 `persisted` 必須為真，而且頁面一開始隨機產生、只放在記憶體裡的識別碼，必須跟離開前 Node 讀到的相同。頁面在事件處理函式裡當場記下判斷，測試程式晚一點來讀也沒關係。
+
+## 差幾毫秒，答案就變了
+
+留在前景的三次，逾時回呼都在啟動後 3,001 毫秒執行。短暫離開的三次，Node 等了約半秒，頁面分別在第 671、608、604 毫秒決定顯示 42 元，還在期限內。
+
+等了四秒才按上一頁，判斷的時間點分別是第 4,082、4,100、4,108 毫秒。三次逾時訊號都還沒觸發，擋下報價的是本機算好的截止時間。又過了 3.5、3.0、1.7 毫秒，監聽 abort 的函式才分別記下 `TimeoutError`。這段間隔用頁面自己的單調時鐘量，包含處理函式執行所花的時間。寫程式時可不能指望每次都有這幾毫秒的緩衝。
+
+[DOM 規範](https://dom.spec.whatwg.org/#dom-abortsignal-timeout) 把等待交給 HTML，之後才把中止訊號的工作排進佇列。對視窗來說，[HTML 的計時規則](https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#run-steps-after-a-timeout) 會累計文件處於完全活動狀態的時間，中間可以中斷。查閱時兩份規範的更新日期都是 2026 年 12 月 21 日。如果離開時暫停，回來繼續跑完剩下的近三秒，應該會等得久得多。這次量到的是這個版本執行回呼的先後，光看紀錄還無法判定引擎內部怎麼計時，或是否符合規範。
+
+## 寫入畫面前再做決定
+
+按下 Start 時就把 `deadline` 設成 `Date.now() + 3000`，只算一次。等非同步工作做完，要更新票價的那一刻，我會這樣判斷。
+
+```js
+function showIfCurrent(quote, current, output) {
+  if (quote !== current) return
+  if (quote.signal.aborted || Date.now() >= quote.deadline) {
+    output.textContent = "—"
+    return
+  }
+  output.textContent = quote.value
+}
+```
+
+就算很快回來，也得先確認還是同一筆報價。有一組對照先換了新報價，畫面已經顯示 47 元，舊回呼沒把它蓋掉。另一組先手動取消，這時 `AbortSignal.any` 合成的訊號已經回報 `AbortError`，逾時訊號還沒觸發。兩組各跑三次都通過。
+
+顯示時有效的價格，放在畫面上也會過期。還原頁面和按下確認時都要再檢查。裝置時間可能被調整，接單的服務仍得自己把關。用戶端中止作業，也無法證明伺服器處理到了哪一步。
+
+[兩頁範例、重跑指令和 21 筆紀錄](https://github.com/nelson-o/nelson-o.github.io/tree/6dfdecd0a6017487e54cd2404c7855416eddcde5/docs/research/261222-timeout-return) 用的是 Node 24.22.2 和無頭模式的 Debian Chromium 151.0.7922.173。這回只測一款瀏覽器在本機決定顯示什麼，沒有測真實請求、背景分頁或其他引擎。要把這題寫成回歸測試，我會驗證按下上一頁的那一刻，頁面究竟允許哪個價格出現在畫面上。

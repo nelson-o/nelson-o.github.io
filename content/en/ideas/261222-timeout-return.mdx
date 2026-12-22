@@ -1,0 +1,50 @@
+---
+title: "Can I still show this price when you press Back?"
+date: 2026-12-22
+summary: "Web API benchmarks, round 5. A quote expires in three seconds. Four seconds later Chromium restores the page and the timeout signal is still clear. What should the page show?"
+published: false
+translationKey: 261222-timeout-return
+tags: [web-infra, platform]
+series: web-api-benchmarks
+---
+
+Imagine a ticket site that gives you three seconds to accept a price of 42. You open the fare details, spend four seconds reading them, then press Back. The old page comes back to life with the quote in memory. Its first job is to decide whether to show you 42.
+
+Here's the tempting shortcut. Give the quote an `AbortSignal.timeout(3000)` and check `signal.aborted` before writing the price. In all three late returns in this experiment, that check alone would have let the price through. By the time a test runner came along to inspect the page, it could easily have missed why.
+
+## Was it even the same page?
+
+I used two local pages and a made-up result. Start arms the timer and keeps 42 in memory. The Details link takes you away. Node waits on the far side, then asks the browser to go back. There's no fetch in flight, so network timing can't decide which callback wins.
+
+The first three trips looked convincing. The URL was right each time. But [Playwright 1.59.1](https://github.com/microsoft/playwright/blob/v1.59.1/packages/playwright-core/src/server/chromium/chromiumSwitches.ts) launches Chromium with `--disable-back-forward-cache` by default. On every return I got a fresh document, just as I did when I explicitly reloaded. There was no original timer left on that page to inspect.
+
+I kept the same full Chromium executable and omitted only that switch. Now I required two pieces of evidence. The [`pageshow` event](https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-pagetransitionevent-persisted) had to carry `persisted === true`, and a random ID created in memory had to match the one Node read before leaving. With both checks passing, the page could tell us what it saw inside the restore handler, even if the runner read the record later.
+
+## The few milliseconds that change the answer
+
+In the foreground, the timeout listener ran 3,001 ms after Start in all three runs. On the short trips, Node waited about half a second. The page accepted 42 at 671, 608 and 604 ms, well within the window.
+
+On the long trips the page made its decision at 4,082, 4,100 and 4,108 ms. In each case the timeout signal was still clear. The local deadline rejected the quote. The abort listener recorded `TimeoutError` 3.5, 3.0 and 1.7 ms later, respectively. Those small intervals come from the page's own monotonic clock. They measure the gap between callbacks, including any work the handler did. They aren't a grace period you can count on.
+
+The [DOM algorithm](https://dom.spec.whatwg.org/#dom-abortsignal-timeout) asks HTML to wait, then queues a task to abort the signal. For a window, [HTML counts time when its document is fully active](https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#run-steps-after-a-timeout), potentially across several stretches. Both living standards were dated December 21, 2026 when checked. A literal pause with most of three seconds still to run would suggest a much longer wait after Back than I observed. These callbacks establish the order on this build. They can't explain how the engine kept time internally or settle conformance.
+
+## Put the decision next to the write
+
+For this example I set `deadline` to `Date.now() + 3000` once at Start. Here's the rule I'd put immediately before updating the price, after any asynchronous work.
+
+```js
+function showIfCurrent(quote, current, output) {
+  if (quote !== current) return
+  if (quote.signal.aborted || Date.now() >= quote.deadline) {
+    output.textContent = "—"
+    return
+  }
+  output.textContent = quote.value
+}
+```
+
+The identity check matters even on a quick return. In one control a replacement quote had already put 47 on screen. The old callback left it alone. In another, a manual cancel made the combined signal from `AbortSignal.any` report `AbortError` while the timer itself was still clear. Both controls passed three times.
+
+A price that was fresh when drawn can age on screen. Check again on restoration and on acceptance. The device clock can move, so the service taking the order still has to enforce its own expiry. Aborting a client operation gives you no receipt for what the service did.
+
+The [two-page fixture, commands and all 21 observations](https://github.com/nelson-o/nelson-o.github.io/tree/6dfdecd0a6017487e54cd2404c7855416eddcde5/docs/research/261222-timeout-return) use Node 24.22.2 and headless Debian Chromium 151.0.7922.173. This round tests a local display decision in one browser. It leaves real requests, background tabs and other engines open. The useful regression assertion is what the page allowed itself to write when you came back.
