@@ -1,0 +1,55 @@
+---
+title: "Can we afford the second Pod?"
+date: 2026-12-23
+summary: "Smaller pools cut a service’s total connection limit from 40 to 32. The awkward part is getting there with only 52 to spend."
+published: false
+translationKey: 261223-rollout-pools
+tags: [delivery, platform]
+---
+
+The first replacement is easy to approve. Four copies of a ticketing service can each open ten database connections. The new version needs at most eight per copy. Start one alongside the old four and the total comes to 48. The service has an allowance of 52.
+
+Now the first replacement is ready. One old Pod starts shutting down. Can we start the second replacement?
+
+I’d want to know what happened to the ten connections on the way out. If they’re all gone, the answer is yes. If seven are still open, the same release plan asks for more than the team has been given.
+
+## Where the extra seven come from
+
+Take a fictional venue drawing up its release plan for the first half of 2027. The database team has already set aside capacity for other clients and emergencies. The remaining 52 slots are the ticket service’s share. This is a planning decision. You can’t read that number straight off PostgreSQL’s `max_connections`. [PostgreSQL 18 distinguishes two kinds of reserved slots](https://www.postgresql.org/docs/18/runtime-config-connection.html), and several services may share what’s left.
+
+Keep the example small. Each Pod has one process with one pool connected directly to the same database. There’s no autoscaling, second rollout or intermediary pooler. The team wants four replicas throughout, with `maxUnavailable: 0` and `maxSurge: 1`.
+
+It’s tempting to draw five boxes on a whiteboard and give each box ten connections. Even that conservative estimate comes to only 50. The missing box belongs to the process that’s finishing its last booking.
+
+The [Kubernetes Deployment guide](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/), updated November 28, 2026, calls out a wrinkle in the count. Terminating Pods fall outside the available replica count and can still consume resources above the desired count plus surge. [Graceful termination](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination) gives a process time to finish work. What it does with its pool during that time depends on the application.
+
+At the second start, three old pools can still ask for 30 connections and two new ones can ask for 16. That leaves six slots for the retiring process. Seven retained connections bring the total to 53. All ten bring it to 56.
+
+## Try both shutdowns
+
+Here’s the calculation I’d put in the review. Take a snapshot each time another new Pod starts, just before the next old one retires. At snapshot two, one old Pod has already begun to retire. At snapshot three, two have. That’s why the number of old Pods still serving is five minus the number of new ones.
+
+```js
+function demand(next, draining) {
+  const servingOld = 5 - next
+  return servingOld * 10 + next * 8 + draining
+}
+
+for (const n of [1, 2, 3, 4]) {
+  console.log(n, demand(n, 0), demand(n, (n - 1) * 10))
+}
+```
+
+The middle column assumes each retiring pool has closed before the next start. It reads 48, 46, 44, 42. The last column lets every retiring pool hold all ten connections through the remaining starts. It reads 48, 56, 64, 72. After the last old process exits, both paths end at 32.
+
+These are requests for capacity if the serving pools fill up. The arithmetic tells us nothing about how many connections a real pool opens at startup or what the database will admit. A quiet rehearsal could easily stay below 52 throughout. I’d still ask what stops the next start if the old connections linger on a busy night.
+
+## Who can hold the next start?
+
+With a firm limit of 52, I’d approve a staged replacement only if the release mechanism can actually wait between starts. For this service I’d choose the simpler rule of waiting for each retiring pool to close. We could let the second start proceed with six slots still occupied, but then someone has to keep accounting for every earlier pool through the rest of the rollout.
+
+I’d ask the service team to show how it stops accepting work, finishes existing bookings and closes the pool. Give each instance a distinct connection label. With direct connections, the database team can match those labels to `application_name` in [`pg_stat_activity`](https://www.postgresql.org/docs/18/monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW) and check for idle sessions as well as busy ones. An empty snapshot is useful only once the retiring process can no longer reconnect.
+
+Then I’d have the release team run one rehearsal with a deliberately slow booking. Hold the old pool open. Does the second start actually wait? Let the booking finish and watch the sessions disappear. Does the rollout resume? If the evidence goes missing, hold the next step and leave the booking alone.
+
+That wait can make a release longer. If the team only has an ordinary rolling Deployment and a dashboard, I’d ask for a mechanism that can enforce the wait or an agreement on extra capacity before scheduling the change. A dashboard can tell us when we’ve crossed 52. The decision we need it to inform comes one Pod earlier.
