@@ -1,0 +1,65 @@
+---
+title: "Did Save finish, or did the browser just say so?"
+date: 2026-12-24
+summary: "Web verification with agents, case 2. A reader switches a digest to weekly. Even a second session sees the change. Then it disappears."
+published: false
+translationKey: 261224-save-receipt
+tags: [agents, code-review, web-infra]
+---
+
+Imagine a reader who wants a quieter inbox. She changes her digest from daily to weekly, clicks Save and gets a little “Saved” message. She reloads. Still weekly. You ask the agent reviewing the change to double-check in a clean session. It comes back with weekly too.
+
+I'd be tempted to approve that change. Here's the part of the test run that would stop me.
+
+In one run of a fictional preference editor, the server wrote weekly 45 milliseconds after the test started the click. The original page finished reloading at 272 ms and showed weekly. A separate session read weekly at 312 ms. At 646 ms a second write put daily back. The next two reads both returned daily.
+
+The agent could have handed over three perfectly accurate observations and a wrong verdict. So when should a check be allowed to stop?
+
+## Give Save a finish line
+
+For this exercise, I gave the agent one small job. Start with accounts A and B, each with a digest and an alerts schedule. All four settings are daily. Change A’s digest to weekly once. At 1.5 seconds from the start of the browser click, that one field must be weekly and the other three must still be daily.
+
+That's a deadline I picked for the example. A product team would need to agree on its own promise. An editor might promise the next signed-in device will see the change immediately, or it might promise to process a request later. Those lead to different tests. Here even a successful write after 1.9 seconds is late. It goes in the failure column, and I want the report to tell me that it eventually arrived.
+
+The reference answer comes from a temporary SQLite file behind a real loopback HTTP server. Each journey starts with a new file. A separate read-only connection checks the four fields at the cutoff, independently of the editor and its API. [SQLite explains what separate connections can see](https://www.sqlite.org/isolation.html). A second script replays the completed writes up to the deadline and checks the result against both that snapshot and the expected state for each case. The run stops if those disagree.
+
+That definition has a surprising consequence. In one version the write succeeds and the server returns a 503. The user sees “Try again.” The stored state passes. I'd file a separate bug about that message. In a system that sends something on every submission, encouraging another click could be expensive.
+
+## How three checks can share one mistake
+
+The editor remembers the last selection in local storage after a 200 response. On reload it fetches the preferences again, but gives the remembered value priority. One faulty version simply returns 200 without writing anything. The response, the confirmation and the reloaded selection all agree because one decision feeds all three. Another version saves only in the browser and never sends the request.
+
+I gave the agent two more [isolated Playwright contexts](https://playwright.dev/docs/browser-contexts). Each starts without the first browser's cookies or local storage. An unauthenticated read has to return 401. One signs in separately as A, the other as B, using synthetic sessions. Their HTTP clients read the preferences directly. The code checks the returned account as well as the preference name and value.
+
+The agent schedules A’s reads for 300, 750 and 1,100 ms after starting the click. It reads B right after the last one. The reload runs alongside them. An early pilot made the first read wait for the reload, which sometimes took longer than the first interval. That let the page under test pick when the observer looked. Another pilot started the final read at 1,300 ms and once missed the deadline for checking B. I moved that read earlier, kept the deadline and discarded all three incomplete pilots, including another missed cutoff with the earlier schedule. The final runner schedules reads independently of the reload and records the actual times.
+
+In the first full run, A’s last response arrived between 1,103 and 1,255 ms and B’s by 1,260 ms. The database check finished between 1,500 and 1,690 ms. No write landed in the gap between the deadline and that check. The five late writes arrived between 1,950 and 1,999 ms. These are observations on one machine, not a suggested timeout for a real site.
+
+## What each rule missed
+
+There were eleven versions, each exercised once per round in five rounds with rotating order. Three versions met the storage promise, giving 15 good outcomes. Eight missed it, giving 40 bad ones. The six rules below all score the same 55 journeys. A false pass approves a bad outcome. A false failure rejects a good one.
+
+| Evidence accepted | False passes / 40 | False failures / 15 |
+| --- | ---: | ---: |
+| “Saved” appeared | 30 | 10 |
+| Save returned 2xx | 35 | 5 |
+| Reload showed weekly | 30 | 5 |
+| Any fresh A read matched | 10 | 0 |
+| Last A read matched | 5 | 0 |
+| Last match plus three unchanged fields | 0 | 0 |
+
+The HTTP check caught the local-only version. It also accepted every queued request, including one that was silently dropped and another that completed late. [RFC 9110, published in June 2022](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.3), leaves room for an accepted request never to be carried out. In the healthy queue, a 202 and “Queued” were honest answers. The write followed about 600 ms after the server received the request. Looking for “Saved” or reloading right away penalized that version.
+
+The most useful comparison for me is the last three rows. They're different ways of reading the same evidence. Stopping at the first match missed all five reversals. Keeping the last sample caught those, but a version that wrote weekly to **both readers’ digests** still passed. Looking at A for another minute wouldn't tell you what happened to B.
+
+## How much evidence is worth buying?
+
+For an ordinary preference change, I'd start by asking which other field or account the implementation could accidentally touch. If the update changed a filter on account ID, give the reviewer a second seeded account. If the change was a mapping between two keys, check the neighboring key too. A write to the wrong account alone and a write to both accounts deserve separate tests. Only the second leaves the requested field looking perfect.
+
+The full check here spends four extra preference reads per journey, plus session setup. It uses two separately authorized test accounts. I wouldn't give an agent access to another real reader's settings to run this test. When a browser test can only see A, put the cross-account check in an integration test with disposable data and say exactly what the browser verified.
+
+Even the last row has a gap. The two responses arrive at different times. A later reversal could land between the final read and the deadline. A matching snapshot says nothing about surviving a power loss or about what tomorrow's mailer will send. For a queue with a completion record, I'd follow the specific operation to its terminal state and then check what the next reader sees.
+
+The [fixture, two raw runs and independent scoring script](https://github.com/nelson-o/nelson-o.github.io/tree/4af83982f06a8757917f5a5ecf76a8673423f159/docs/research/261224-save-receipt) use Node 24.22.2, Playwright 1.59.1 and headless Chromium 147.0.7727.15 on Debian 13 at 390 × 700 CSS pixels. A second full run reproduced all six pairs of counts. These are deterministic checks carried out by an agent on deliberately chosen faults. They measure neither model accuracy nor real-world failure rates.
+
+My next review request would be short. “Show me what changed, what had to stay put, and the last time you checked both.” That last detail is what would have kept the first weekly result from ending the test.
