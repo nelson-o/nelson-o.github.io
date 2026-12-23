@@ -26,6 +26,17 @@ export function ArchiveReturnFocus() {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target instanceof Element ? event.target.closest("a") : null;
       if (!link) return;
+      // Save the pre-jump position before moving focus. Next 16 scrolls to hashes
+      // asynchronously and leaves keyboard focus on the link.
+      if (event.detail === 0 && link === document.activeElement && link.closest("[data-archive-years]")) {
+        const heading = document.getElementById(link.hash.slice(1));
+        if (heading && !event.defaultPrevented) {
+          event.preventDefault();
+          if (location.hash !== link.hash) history.pushState(null, "", link.hash);
+          heading.scrollIntoView();
+          heading.focus({ preventScroll: true });
+        }
+      }
       const state = { ...window.history.state };
       if (event.detail === 0 && link === document.activeElement && link.matches(rowSelector)) {
         state[stateKey] = { document: performance.timeOrigin, url: location.href, href: link.href, scrollY: window.scrollY };

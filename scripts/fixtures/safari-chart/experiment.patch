@@ -4,8 +4,8 @@
    "packageManager": "bun@1.3.2",
    "scripts": {
      "dev": "bun scripts/dev.ts",
--    "build": "bun run assets:covers && next build",
-+    "build": "node scripts/font-gate.mjs && python3 scripts/build-article.py && bun run assets:covers && next build",
+-    "build": "bun run assets:covers && next build --webpack",
++    "build": "node scripts/font-gate.mjs && python3 scripts/build-article.py && bun run assets:covers && next build --webpack",
      "assets:covers": "bun scripts/generate-entry-covers.ts",
      "metrics:build": "bun scripts/build-metrics.ts",
      "optimize:og": "bun scripts/optimize-og-heroes.ts",

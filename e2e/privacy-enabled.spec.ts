@@ -4,7 +4,8 @@ import { commentsUnavailableCopy, privacyCopy } from "../lib/privacy/copy";
 
 test.skip(process.env.E2E_PRIVACY_CONFIGURED !== "1", "Run with the dedicated dummy-config export; never contacts live providers.");
 test.afterEach(async ({ page }) => {
-  // Drain our finite proxy handlers without waiting on a removed iframe's network lifecycle.
+  // Stop background prefetches while both the mock and deny-all fallback are still installed.
+  await page.goto("about:blank");
   await settlePrivacyRoutes(page);
   await page.unrouteAll({ behavior: "wait" });
 });
@@ -141,7 +142,10 @@ test("withdrawal disables GA, clears cookies and survives reload", async ({ page
   await expect.poll(() => page.evaluate(() => !!window.Cookiebot)).toBe(true);
   await consent(page, true);
   await page.context().addCookies([{ name: "_ga", value: "test", domain: "nelson-o.github.io", path: "/", secure: true }]);
+  // The old document can already be idle when withdrawal triggers a same-URL reload.
+  const previousDocument = await page.evaluate(() => performance.timeOrigin);
   await consent(page, false);
+  await page.waitForFunction((previous) => performance.timeOrigin !== previous, previousDocument);
   await page.waitForLoadState("networkidle");
   await expect.poll(async () => (await page.context().cookies()).some((c) => c.name === "_ga")).toBe(false);
   expect(await page.evaluate(() => window.dataLayer ?? [])).toEqual([]);

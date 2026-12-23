@@ -60,12 +60,21 @@ for (const locale of ["en", "zh-tw", "zh-cn", "ja"] as const) for (const javaScr
 
 test("legacy profile and icon-bearing article use local assets", async ({ page, baseURL }) => {
   const external: string[] = [];
+  const stylesheet = "/vendor/fontawesome/css/all.min.css";
+  const cssRequests: string[] = [];
   page.on("request", (request) => {
+    if (new URL(request.url()).pathname === stylesheet) cssRequests.push(request.url());
     if (new URL(request.url()).origin !== new URL(baseURL!).origin) external.push(request.url());
   });
   await page.goto("/en/profile/2025/");
   await expect(page.locator('img[alt$=" avatar"]')).toHaveAttribute("src", "/profile/2026/legacy/avatar.jpg");
   await page.goto("/en/ideas/251203-edge-preview-environment-flow/");
-  await expect(page.locator('link[href="/vendor/fontawesome/css/all.min.css"]')).toHaveCount(1);
+  // Next 16 can also emit a head preload. Require exactly one article stylesheet and one local fetch.
+  const links = page.locator(`link[href="${stylesheet}"]`);
+  const preloads = await links.and(page.locator('head link[rel="preload"][as="style"]')).count();
+  expect(preloads).toBeLessThanOrEqual(1);
+  await expect(links.and(page.locator('main link[rel="stylesheet"]'))).toHaveCount(1);
+  await expect(links).toHaveCount(1 + preloads);
+  expect(cssRequests).toEqual([new URL(stylesheet, baseURL).href]);
   expect(external).toEqual([]);
 });
