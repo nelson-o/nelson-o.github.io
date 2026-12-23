@@ -19,6 +19,7 @@ for (const locale of ["en", "zh-tw", "zh-cn", "ja"] as const) {
         const link = nav.getByRole("link", { name: oldest, exact: true });
         await link.focus();
         expect(await link.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe("solid");
+        const menuScroll = await page.evaluate(() => scrollY);
         await page.keyboard.press("Enter");
         const heading = page.locator(`#archive-year-${oldest}`);
         await expect(heading).toBeFocused();
@@ -30,6 +31,7 @@ for (const locale of ["en", "zh-tw", "zh-cn", "ja"] as const) {
         await expect(heading.locator("..").locator("[data-entry-row]").first()).toBeFocused();
         await page.goBack();
         await expect(page).not.toHaveURL(/#archive-year/);
+        await expect.poll(() => page.evaluate(() => scrollY)).toBe(menuScroll);
         await page.goForward();
         await expect(page).toHaveURL(new RegExp(`#archive-year-${oldest}$`));
         await page.goto(`/${locale}/topics/`);
