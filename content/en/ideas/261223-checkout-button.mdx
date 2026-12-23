@@ -1,0 +1,67 @@
+---
+title: "The cart says one. Which shirt is left?"
+date: 2026-12-23
+summary: "Web verification with agents, case 1. Across 147 browser journeys, a click and a falling count missed a wrong deletion. The useful clue was one letter."
+published: false
+translationKey: 261223-checkout-button
+tags: [agents, code-review, web-infra]
+---
+
+You put two identical T-shirts in a basket, one small and one large. You decide to keep the small. You ask a coding agent to check that the Remove button works on the large one.
+
+The agent could bring back a tidy little report. It found the right button. Chromium delivered a click to it. The number beside the basket went from two to one. Every sentence in that report would be true for a version of the shop that just threw away the shirt you wanted.
+
+Here’s what I’d ask for in the review instead. Show me the line that survived.
+
+## Give the agent a mistake worth catching
+
+I used a fictional shop with two rows, `Everyday tee · S` and `Everyday tee · L`. The labels differ by one letter. In the most interesting broken version, the handler always removes the first row. A test that starts with the small shirt and removes it would pass. Choosing the second row is part of the test design.
+
+Before running the checks, I put the expected answer outside the shop code. The large shirt must go, the small one must stay visible, and the count must be one. A shopper must be able to do this with a mouse and from the keyboard. I allowed one design change. The count badge could turn from green to plum.
+
+That gave me two good versions, the original and the recolor. I made five broken ones. One visibly lacks the second button. In the other four, a transparent layer catches the pointer, Tab skips the button, the handler does nothing, or the handler removes the wrong shirt.
+
+The coding agent ran a fixed Playwright program. This measures the checks I gave it. There was no contest between models and no attempt to estimate how often an agent would invent a good test on its own.
+
+## Follow the click all the way through
+
+Each version got three fresh browser sessions. One clicked the center of the second button with the mouse. The other two used Tab from the start of the document and pressed Enter or Space on the target. Reaching the sizing guide without finding it ended the attempt. The program never moved focus there by script.
+
+[WCAG 2.2’s keyboard criterion](https://www.w3.org/TR/WCAG22/#keyboard), in the December 12, 2024 recommendation, explains why the keyboard path matters. The two activation keys come from the [W3C button pattern](https://www.w3.org/WAI/ARIA/apg/patterns/button/). The event logs show why I’d exercise both routes. The transparent layer caught the mouse click while both keys worked. Taking the button out of the Tab order reversed that result.
+
+I ran seven rounds, rotating both the order of the versions and which input went first. That makes 147 journeys. For scoring, each version gets one verdict per round. Unless a check says mouse only, it has to pass on all three paths. So there are 35 chances to let a broken version through and 14 chances to reject a good one.
+
+| Check | False passes / 35 | False fails / 14 |
+| --- | ---: | ---: |
+| Opening screenshot matches | 28 | 7 |
+| Named button visible and enabled | 28 | 0 |
+| Intended button gets one click | 14 | 0 |
+| That click and a count of one | 7 | 0 |
+| Final screenshot matches | 0 | 7 |
+| Exact result, mouse only | 7 | 0 |
+| Exact result, all inputs | 0 | 0 |
+
+The seven misses in the count row are one bug reproduced seven times. The mouse-only row misses a different bug just as often. Repetition tells us the cases were stable here. It gives us no estimate of how often either bug appears on real sites.
+
+## The bigger picture change was harmless
+
+I compared every decoded pixel against fixed starting and ending views of the original design. The expected ending showed S alone. With the mouse, leaving L instead changed just 98 pixels. Changing the badge color on a correct basket changed 828 pixels.
+
+Suppose the rule accepts any final image with at most a certain number of changed pixels. Loosen it enough to accept the plum badge and it also accepts the wrong shirt in that mouse capture. A final screenshot with zero tolerance caught every broken version here, at the cost of flagging every approved recolor. I’d keep that picture for design review.
+
+For the functional decision, `hit` means the intended button received exactly one trusted click. The runner reads the count and pairs each remaining row’s ID with its displayed text.
+
+```js
+const exact = hit && count === '1' &&
+  remaining.length === 1 &&
+  remaining[0] === 'tee-S/Everyday tee · S' &&
+  await p.locator('li span').isVisible()
+```
+
+The ID catches a mix-up in the data attached to the row. Reading the label too protects the shopper who has to recognize what’s still there. If the shop saved changes remotely, I’d also reopen the basket in a new session. This example ends at a synchronous change on the page.
+
+## What I’d put in the next review request
+
+“Start with S and L. Remove L with the mouse, then repeat from fresh baskets with Enter and Space. Bring back the focus path, the click target and the surviving line. Show that the same check fails when the handler always deletes the first row.”
+
+The [fixture, truth table, commands and raw observations](https://github.com/nelson-o/nelson-o.github.io/tree/8a334ac3b0d2997aaf7a86142c7c882dcb659590/docs/research/261223-checkout-button) use Node 24.22.2, Playwright 1.59.1 and headless Chromium 147.0.7727.15 on Debian 13 x64. The viewport was 390 × 600 CSS pixels at scale 1. A second run produced an identical CSV. [Playwright documents why pixels can vary across environments](https://playwright.dev/docs/test-snapshots). This was a narrow desktop browser window. Touch, other engines, screen readers and stored orders remain untested.
