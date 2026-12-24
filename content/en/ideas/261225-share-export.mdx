@@ -1,0 +1,67 @@
+---
+title: "The totals match. Did the right expense keep its share?"
+date: 2026-12-25
+summary: "Web verification with agents, case 4. Two tickets cost the same. Swap the shares and every monthly subtotal still balances. A second, perfectly good CSV breaks a byte comparison."
+published: false
+translationKey: 261225-share-export
+tags: [agents, code-review, web-infra]
+---
+
+“Why are you asking me for half the train fare? We agreed on a quarter.”
+
+You open the CSV you sent after a group outing. The train cost 180.00. The share next to it says 90.00. You can see what happened as soon as you look at the ferry ticket underneath. It also cost 180.00, and there’s the 45.00 that belonged on the train.
+
+Now imagine reading the verification report. The download worked. Both totals matched. Someone even asked the agent to check each payer’s figures month by month. All green.
+
+I built this fictional example to answer one question about the work we hand to a browser agent. **How much of the agreement can we throw away before a wrong export starts to look right?**
+
+## Two receipts that make a useful pair
+
+Here’s the entire trip record the checker was given, written separately from the page that makes the file. The dates are in 2027. Both amounts are integer cents, first the cost and then the share requested from one participant.
+
+- On February 3, A paid for the train (`01`, 18000, 4500) and the ferry (`02`, 18000, 9000).
+- On February 17, B paid for the bus (`03`, 6000, 3000).
+- On March 2, B paid for the metro (`04`, 8000, 4000).
+
+The participant should see 50000 in costs and 20500 in requested shares across the file. Narrow it to A in February and you get 36000 and 13500. Exchange the shares on the first two rows and try that arithmetic again. Even grouping by **day** and payer wouldn’t help. Both tickets land in the same group.
+
+That’s why I wanted these two tickets in the test. If every expense had its own month and payer, the subtotal check would look remarkably good. The examples would have quietly given each expense a unique address that the real export never promised.
+
+## What came out of the browser
+
+The agent opened a local outing page in a fresh Chromium context and clicked **Download CSV**. It started waiting for the download before clicking. [Playwright emits the event when the download starts](https://playwright.dev/docs/api/class-download). The driver waited for `saveAs` to finish, checked for a reported failure and read the saved bytes before closing the context. The checker never asked the page what it meant to write.
+
+I used [Python’s CSV reader](https://docs.python.org/3.12/library/csv.html) in a separate process. The checker expects a fixed header, keeps `01` as text, checks the calendar date and reads the money as whole cents. It also checks that each ID occurs once. If you build a lookup by ID first, a second row with the same key can replace the very evidence you wanted to see.
+
+The [W3C recommendation on tabular data, December 17, 2015](https://www.w3.org/TR/2015/REC-tabular-data-model-20151217/), describes how a primary key identifies a row. For this export I chose the expense ID. The file can change its sort order. It still owes the reader exactly one row for each expense, with the right day, payer, item, cost and share.
+
+I kept two good versions, the original and the same four rows in reverse. Six others each had one deliberate fault. I dropped the metro, moved the train to March 3, exchanged the two shares, moved the train to February 4, gave the ferry the train’s ID or renamed the train to bus. The audit checked the actual missing and added records in each saved file against the planned change before scoring it.
+
+## The check that caught everything and still annoyed the team
+
+Each round mixed all eight versions. Across eight rounds each version took each position once. That gave me 48 wrong files and 16 valid ones. A second run reversed the starting sequence and reproduced the following counts. These are **per run**. Each check saw the same downloads.
+
+| Evidence enough to pass | Wrong files accepted / 48 | Good files rejected / 16 |
+| --- | ---: | ---: |
+| Download event | 48 | 0 |
+| Both file totals | 40 | 0 |
+| Both totals by month and payer | 32 | 0 |
+| Unique IDs and both amounts per ID | 24 | 0 |
+| Same bytes as the original | 0 | 8 |
+| Unique IDs and all fields, ignoring row order | 0 | 0 |
+
+Look at the middle two rows. Checking the money by ID catches the swapped shares and the duplicate. It also loses something. Moving the train to March is obvious in the monthly breakdown and invisible when the check reads only the ID and the two amounts. You can improve the score while losing a check you care about.
+
+Comparing every byte with the first correct file caught all six kinds of mistake. It also rejected every reversed file. Imagine the team changing the default sort to show the latest trip first. A reviewer would have to open a red test, inspect the change and decide whether to replace the reference. Under our agreement we already know the answer.
+
+For the last check I counted how many times each complete record appeared and compared those counts with the independently written examples. Reordering costs us nothing. An extra copy still counts. If the product promises a particular order, I’d keep a separate assertion for it.
+
+## What I’d keep in the release report
+
+I’d give the agent the four agreed rows and ask for the smallest useful difference. For the swap, show me “01 train, expected 4500, received 9000” and the opposite change on 02. Keep the totals nearby. They explain why the discrepancy went unnoticed and tell the reviewer whether the amount requested for the whole outing changed.
+
+That last distinction matters when someone asks for a correction. The participant owes the same total. They still deserve a file that says which ticket they’re paying for.
+
+The [runnable example, audit and raw download bytes](https://github.com/nelson-o/nelson-o.github.io/tree/d524f5666c722cfdb7db0cf4ba236848c5699160/docs/research/261225-share-export) use Node 24.19.0, Playwright 1.59.1, headless Chromium 147.0.7727.15 and Python 3.12.14 on Debian 13. The desktop browser used a 390 × 700 CSS pixel viewport. All 128 recorded downloads completed and parsed. A failed save or unreadable file stops the exercise before scoring. I didn’t test spreadsheet imports, physical devices, other engines or a live service.
+
+These were fixed rules run by an agent on deliberately chosen examples. Repeating the same swap eight times tells us whether the result repeats. It can’t tell us how often exports fail in the wild or how well a model would invent this test on its own.
