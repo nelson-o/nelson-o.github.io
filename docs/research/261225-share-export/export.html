@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weekend outings</title>
+<h1>Weekend outings</h1>
+<p>February and March 2027</p>
+<button>Download CSV</button>
+<script>
+const trip = [
+  ['01','2027-02-03','A','train',18000,4500],
+  ['02','2027-02-03','A','ferry',18000,9000],
+  ['03','2027-02-17','B','bus',6000,3000],
+  ['04','2027-03-02','B','metro',8000,4000]
+]
+function exportRows(scenario) {
+  const rows = structuredClone(trip)
+  switch (scenario) {
+    case 'original': break
+    case 'reordered': rows.reverse(); break
+    case 'drop': rows.pop(); break
+    case 'month': rows[0][1] = '2027-03-03'; break
+    case 'swap': [rows[0][5],rows[1][5]] = [rows[1][5],rows[0][5]]; break
+    case 'day': rows[0][1] = '2027-02-04'; break
+    case 'duplicate': rows[1][0] = rows[0][0]; break
+    case 'item': rows[0][3] = 'bus'; break
+    default: throw Error('Unknown intervention')
+  }
+  return rows
+}
+document.querySelector('button').onclick = () => {
+  const rows = exportRows(location.hash.slice(1))
+  const cell = value => '"' + String(value).replaceAll('"','""') + '"'
+  const csv = 'id,day,payer,item,cost_cents,share_cents\r\n' +
+    rows.map(row => row.map(cell).join(',') + '\r\n').join('')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}))
+  a.download = 'outings.csv'
+  a.click()
+  // Each document exports once. Closing the context releases its Blob URL.
+}
+</script>
