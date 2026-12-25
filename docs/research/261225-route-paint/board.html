@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Island departures</title>
+<style>
+body { margin: 20px; font: 16px sans-serif; background: white }
+button { height: 44px; font: inherit }
+main { position: absolute; left: 20px; top: 90px; width: 350px; height: 280px; color: white }
+h1 { margin: 0; padding: 20px; font: bold 48px/1.4 sans-serif; white-space: pre-line }
+</style>
+<button>Harbor</button> <button>Enlarge</button>
+<main></main>
+<script>
+const board = document.querySelector('main')
+const records = window.records = []
+for (const type of ['largest-contentful-paint','interaction-contentful-paint','soft-navigation']) {
+  new PerformanceObserver(list => {
+    for (const e of list.getEntries()) records.push({
+      seen: performance.now(), ...e.toJSON(),
+      target: (e.largestContentfulPaint || e).element?.id ?? null
+    })
+  }).observe({type, buffered:true})
+}
+const marks = window.marks = {}
+const stamp = name => { marks[name] = performance.now() }
+function display(id, label, color) {
+  const title = document.createElement('h1')
+  title.id = id
+  title.textContent = label
+  board.style.background = color
+  board.replaceChildren(title)
+  stamp(id)
+}
+const hill = '#47335e'
+function harbor(color = '#006054') {
+  display('harbor','Harbor\nFerry 08:40\nPier 7',color)
+}
+if (location.pathname === '/harbor') harbor()
+else display('hill','Hill\nBus 08:10\nBay 2', hill)
+
+const mode = location.hash.slice(1)
+function changeURL() {
+  history.pushState(null,'','/harbor')
+  stamp('url')
+}
+document.querySelector('button').onclick = () => {
+  stamp('click')
+  if (mode === 'paint-first') {
+    harbor()
+    setTimeout(changeURL, 260)
+    return
+  }
+  changeURL()
+  if (mode === 'late') {
+    display('loading','Looking up\ndepartures…','#333333')
+    setTimeout(() => harbor(), 700)
+  } else if (mode === 'wrong') {
+    display('lake','Lake\nFerry 09:10\nPier 4','#144476')
+  } else if (mode === 'old-color') harbor(hill)
+  else if (mode !== 'stale') harbor()
+}
+document.querySelectorAll('button')[1].onclick = () => {
+  stamp('click')
+  display('large','Hill\nBus 08:10\nBay 2',hill)
+  board.firstChild.style.fontSize = '56px'
+}
+</script>
