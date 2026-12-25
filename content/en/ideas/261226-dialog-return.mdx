@@ -1,0 +1,70 @@
+---
+title: "Who put focus back, the page or the test?"
+date: 2026-12-26
+summary: "Web verification with agents, case 6. Press Escape, then Enter. A well-aimed test can quietly fix the very keyboard bug you sent it to find."
+published: false
+translationKey: 261226-dialog-return
+tags: [agents, web-infra, code-review]
+---
+
+You’re at the elevator. Was Birch on the fifth floor? You open the room directory, Tab down to Birch and press Enter. Yes, fifth floor. You press Escape. Someone asks you to check again, so you press Enter once more.
+
+The screen says **Alder, Floor 2**.
+
+An agent runs the check and comes back with **Birch, Floor 5**. Same directory, same initial selection, same browser. I’d ask for the line of code that sent the second Enter.
+
+## A helpful instruction that changes the experiment
+
+I built a directory with two fictional rooms. Each row ends in a button labeled Details. In one version, closing the dialog sends focus to the first button in the list. I gave the agent two ways to continue after Escape.
+
+```js
+// In one fresh visit, find the button again.
+await birchDetails.press("Enter")
+
+// In another, leave the keyboard where the page put it.
+await page.keyboard.press("Enter")
+```
+
+The first line is a good way to ask whether the Birch button works. Playwright’s [locator documentation](https://playwright.dev/docs/api/class-locator#locator-press) says that it focuses the matching element before pressing the key. By the time the page hears Enter, the test has already taken the user back to Birch.
+
+In the other visit, the browser delivered Enter to Alder. The click went to Alder too. The directory did exactly what that button promised. The mistake happened a step earlier.
+
+That distinction changes how I’d divide the work in a test suite. I’d let a helper locate any room to set up a test. Once the test reaches the part where the product promises to preserve someone’s place, I’d stop giving the helper a destination.
+
+## Give the page a chance to lose focus
+
+The [W3C guidance from November 29, 2021](https://www.w3.org/TR/2021/NOTE-wai-aria-practices-1.2-20211129/#dialog_modal) describes returning focus to the control that opened a dialog, with exceptions for changes in the task. Delete a room and the next useful stop might be another row. Here Escape cancels a read-only lookup. Both rooms still exist. We agreed that the reader should be able to reopen the same room immediately.
+
+I used a native modal dialog. The [HTML closing steps](https://html.spec.whatwg.org/multipage/interactive-elements.html#close-the-dialog) explain why the exact moment of inspection matters. The browser can restore focus before it sends the close event. Application code can still move it afterwards.
+
+In all six versions the right room had focus during that event. Then the directory finished its update in the next animation frame. I waited for a marker at the end of that work. The marker says nothing about which button won. On a real page I’d look for the equivalent point where the refreshed list is ready for input. Waiting until Birch happens to have focus could catch the good instant just before the page loses it.
+
+One healthy version left the list alone. The other replaced both rows, reversed them and deliberately restored focus by room. Birch could change position and get a new button while keeping its promise to the reader. A test that saved the original DOM object and demanded it back rejected every one of those replacements.
+
+## Two mistakes can produce the right answer
+
+I introduced four faults. One sent focus to the first row. Another rebuilt the list and left focus on the document body. A third kept focus in the right place but swapped the rooms the buttons opened. For the fourth, I combined that swap with the jump to the first row.
+
+Here’s the strange trip in that last version. Birch opened correctly the first time. After Escape the browser sent Enter and the click to **Alder**. Alder’s broken handler displayed **Birch, Floor 5**. Checking the room and floor alone would have rewarded two mistakes for cancelling each other out.
+
+The agent drove each case twice in separate browser contexts, once with each way of sending Enter. Four rounds rotated the cases and alternated which room came second. A second recording reversed the entire sequence. That made 48 pairs, or 96 visits. Each rule faced the same 16 healthy and 32 faulty examples. A false pass lets a faulty example through. A false failure rejects a healthy one.
+
+| What would earn a pass? | False passes | False failures |
+| --- | ---: | ---: |
+| Right row during close | 32 | 0 |
+| Focused button reads Details after refresh | 24 | 0 |
+| Original button object has focus | 8 | 8 |
+| Right row and label after refresh | 8 | 0 |
+| Right room and floor after targeted Enter | 16 | 0 |
+| Right room and floor after untouched Enter | 8 | 0 |
+| Right focus, Enter target, click target and result | 0 | 0 |
+
+## What I’d ask the agent to bring back
+
+I’d keep one small record per failure. Which room did we choose? Where was focus after the list finished updating? Which row received the next Enter and its click? What did the reader see? Give the agent the expected room and floor independently of the page’s event handlers.
+
+That record tells a reviewer where to start. If the key went to Alder, inspect the list refresh. If Birch received the key and opened Alder, inspect the connection between the button and its data. Both failures can end with the same screenshot.
+
+The [fixture, independent audit and both recordings](https://github.com/nelson-o/nelson-o.github.io/tree/09234f2c5056486b9f6f70ad6949aabf4fbe0696/docs/research/261226-dialog-return) use Node 24.19.0, Playwright 1.59.1 and headless Chromium 147.0.7727.15 on Debian 13 at 390 × 700 CSS pixels. The trace checks the browser’s trusted-event flag on keydowns and clicks. An automated browser can produce those events. No person had to operate a physical keyboard.
+
+These are repeatable counterexamples selected to test the checks themselves. They tell us nothing about how often a website gets this wrong, which model would find it unaided, or what a screen reader announces. I’d still want a separate listening test. For this directory, though, I’d change one line in the review instructions today. After Escape, press Enter without looking up the button again.
