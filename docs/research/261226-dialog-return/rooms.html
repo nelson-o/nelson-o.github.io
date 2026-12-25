@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Room directory</title>
+<style>
+  body { font: 18px system-ui; margin: 1rem }
+  li { padding: 1rem }
+  button { font: inherit; margin-inline-start: 1rem }
+</style>
+<h1>Rooms</h1>
+<ul></ul>
+<dialog aria-labelledby="name">
+  <h2 id="name"></h2>
+  <p></p>
+  <form method="dialog"><button autofocus>Close</button></form>
+</dialog>
+<script>
+  const [mode, order] = location.hash.slice(1).split('/')
+  const list = document.querySelector('ul')
+  const dialog = document.querySelector('dialog')
+  const names = { A: 'Alder', B: 'Birch' }
+  const floors = { A: 'Floor 2', B: 'Floor 5' }
+  let source
+  let refreshed = false
+
+  function render(ids) {
+    list.replaceChildren()
+    for (const id of ids) {
+      const row = document.createElement('li')
+      const button = document.createElement('button')
+      button.textContent = 'Details'
+      button.onclick = () => {
+        source = id
+        const stale = refreshed && ['swapped', 'cancel-out'].includes(mode)
+        const room = stale ? (id === 'A' ? 'B' : 'A') : id
+        dialog.querySelector('h2').textContent = names[room]
+        dialog.querySelector('p').textContent = floors[room]
+        dialog.showModal()
+      }
+      row.append(names[id], button)
+      list.append(row)
+    }
+  }
+  render(order)
+  dialog.addEventListener('close', () => requestAnimationFrame(() => {
+    refreshed = true
+    if (mode === 'replace') {
+      render([...order].reverse())
+      const target = [...list.children].find(row => row.firstChild.data === names[source])
+      target.querySelector('button').focus()
+    } else if (mode === 'lost') {
+      render(order)
+    } else if (mode === 'first' || mode === 'cancel-out') {
+      list.querySelector('button').focus()
+    }
+    document.body.dataset.settled = 'yes'
+  }))
+</script>
+</html>
