@@ -1,0 +1,68 @@
+---
+title: "The server shipped B. Did the calendar update?"
+date: 2026-12-24
+summary: "Web verification with agents, case 3. An open tab should keep offering 11:00 until you accept the update. The same slot becomes a bug one click later."
+published: false
+translationKey: 261224-calendar-update
+tags: [agents, web-infra, delivery]
+---
+
+The appointment at 11:00 is still on the screen. Would you stop the release?
+
+Here’s the missing detail. Did the person looking at the calendar press **Update and reopen** yet?
+
+Imagine a little booking app whose schedule ships with the app. Version A offers 09:00 and 11:00. Version B moves the second appointment to 14:00. We’ve promised people that the list they’re looking at can stay put while they decide whether to update. After they accept and the calendar reopens, they should get the new schedule.
+
+An agent that insists on seeing 14:00 as soon as the server changes will reject a perfectly good tab. An agent that opens a clean browser after every release will never see the handoff I care about. So I gave the agent a more specific assignment. Take one tab across the release, and bring back what it actually offers on both sides of that button.
+
+## Let the old calendar do one more thing
+
+The experiment runs a real HTTP server on loopback. Every journey starts in a new Chromium context, loads A, installs its service worker and reloads under its control. Only then does the server switch to B. A separate client requests the calendar, worker script and appointments module directly. That gives us the server’s answer without asking the browser we’re testing.
+
+The tab explicitly checks for an update. B installs and fills its own cache. At this point the agent clicks **Show appointments** in the original tab for the first time. That last part matters. A list already painted on screen could stay there even if the next click would break.
+
+The calendar imports the appointments module on demand. Both versions put it in Cache Storage during installation, under the same URL in different named caches. Loading code on a click and downloading bytes on a click are different events here. To tell which code the tab received, I compared the SHA-256 digest of the response body against both server versions. [Playwright’s service worker response flag](https://playwright.dev/docs/api/class-response#response-from-service-worker) separately tells us whether a worker handled the response.
+
+All 30 waiting tabs in the first run showed 09:00 followed by 11:00. A was controlling the page and B was installed and waiting. Insist that the controller already be B and you reject all 30 valid observations. That would give the team an incentive to interrupt the very people it promised to leave alone.
+
+## A promise that was already fulfilled
+
+It’s tempting to wait for `navigator.serviceWorker.ready` before declaring the update done. Look at the [service worker specification](https://www.w3.org/TR/service-workers/). A registration with an active worker can satisfy that promise. Our calendar already had one. The agent queried the current controller and the waiting worker separately over message channels. Both used the URL `/worker.js`, so comparing script URLs alone would have told us very little.
+
+In the normal path, clicking Update sends a message to B. The worker replies and calls `skipWaiting()`. The tab waits for the reply and a change of controller before reopening. The listener goes in **before** sending the message. After the reload the driver checks the controller’s state and asks it which release it belongs to. Then it clicks Show appointments again.
+
+The first version of my audit got the order wrong. I assumed the reply would reach the page first because the worker sends it first. Across the 25 handoffs that changed controller, the reply arrived first 19 times. In the other six the page observed `controllerchange` first. One was a healthy calendar. If you start listening only after the reply, the event you want may already have happened.
+
+I kept both events in the check and let either arrive first. The [web.dev lifecycle guide, dated September 29, 2016](https://web.dev/articles/service-worker-lifecycle), also explains why forcing immediate activation can leave an older document making requests through a newer worker. An app with an unsaved form has good reason to choose its handoff carefully.
+
+## What survived the reopen?
+
+For this calendar I wrote down three requirements outside the app. The reopened heading must identify B, B must control the tab, and the visible slot IDs must be exactly 09:00 then 14:00. The first two are specific to this release agreement. A product that deliberately reuses a compatible shell could choose a different rule.
+
+I ran six versions in rotating order over five rounds. One worked. In another, the worker replied that it was still waiting and the page went ahead and reloaded anyway. We saw A in control, B still waiting and the old appointments. That was a completed, wrong result. A missing event followed by a timeout would have made the trial inconclusive.
+
+Two more versions let B take control but read one item from A’s cache. One served the old document, the other the old appointments module. The last two served exactly the B bytes available on their respective servers. One offered 15:00 instead of 14:00. The other showed the right times in reverse order.
+
+Here’s how seven checks scored on the same 25 broken and five healthy reopens. A false pass lets a broken update through. A false failure blocks a healthy one.
+
+| Evidence required | False passes / 25 | False failures / 5 |
+| --- | ---: | ---: |
+| All three server probes return 200 | 25 | 0 |
+| Heading says B | 15 | 0 |
+| Controller answers B | 20 | 0 |
+| Both say B and two slots appear | 15 | 0 |
+| Same, plus module bytes match the server | 10 | 0 |
+| Exact visible slots in order, alone | 5 | 0 |
+| B heading, B controller and exact slots | 0 | 0 |
+
+The most interesting five misses are in the next-to-last row. The old document could run the new module just fine. Someone checking only the times would see the right answer. If the team really supports that combination, say so and change the contract. Otherwise that accidental compatibility could disappear the next time the module expects a new element in the page.
+
+## What I’d ask for in a release review
+
+Keep one returning tab in the release check. Name the moment the old behavior stops being acceptable. Give the agent one action that loads code after that moment and an expected result it can’t copy from the new build. For this calendar I’d keep the ordered times in the test plan. Computing them from the very module under review would bless the 15:00 mistake.
+
+I’d keep the hashes for diagnosis. If the wrong time comes from A’s bytes, start with cache selection. If the bytes agree with B, look at what B actually does before asking anyone to clear their browser.
+
+The [fixture, independent audit and both raw runs](https://github.com/nelson-o/nelson-o.github.io/tree/28bfb11dbf9ad2eb5c607ae07186221539bc7f05/docs/research/261224-calendar-update) used Node 24.22.2, Playwright 1.59.1 and headless Chromium 147.0.7727.15 on Debian 13 at 390 × 700 CSS pixels. A second set of 30 journeys reproduced all seven pairs of counts. The agent ran deterministic checks on chosen faults. These counts say nothing about model accuracy, release latency or how often real calendars fail. We didn’t test a browser restart, a second tab, offline recovery, other engines or a real booking.
+
+The next time I see 11:00 in a release report, I want to know which side of the button it came from.
