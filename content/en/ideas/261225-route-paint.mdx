@@ -1,0 +1,72 @@
+---
+title: "The address says Harbor. Which ferry did the browser show?"
+date: 2026-12-25
+summary: "Web verification with agents, case 5. A browser paint led us to the right click and the wrong departure. The more interesting mistake was throwing out a perfectly good paint."
+published: false
+translationKey: 261225-route-paint
+tags: [agents, web-infra, code-review]
+---
+
+A passenger taps Harbor. The address bar says `/harbor`. The browser reports a navigation and a paint caused by that tap. The departure board says **Lake, 09:10, Pier 4**.
+
+What should an agent put in the release report? I’d like to keep the timing. I’d also like somebody to stop the release.
+
+To find out how easily those two decisions get tangled up, I built a tiny fictional departure board. You start on Hill, looking at the bus at Bay 2. Press Harbor and you should get the 08:40 ferry from Pier 7. The station also uses a color for each service. Harbor gets teal. Hill gets purple. In this example the color is part of the agreement, alongside the words a passenger can read.
+
+I gave the agent the destination, the exact three lines of text and the expected color separately from the code that draws the board. Then I let it follow the same button through six versions of the trip.
+
+## Start with a browser that can answer
+
+The page changes its own history and replaces a card. The original document stays alive. Looking for another page load would leave us waiting on a perfectly good trip.
+
+Chrome’s [April 20, 2026 trial announcement](https://developer.chrome.com/blog/final-soft-navigations-origin-trial) described two kinds of performance entries. A `soft-navigation` entry identifies a transition the browser recognized within a document. An `interaction-contentful-paint` entry can describe content painted following an interaction, including one that goes nowhere. The distinction matters when you want to know which click produced a particular card.
+
+I checked what the browser actually exposed. The headless Chromium 147.0.7727.15 bundled with Playwright 1.59.1 listed neither entry type. The runner stopped when I pointed it there. The system Chromium 151.0.7922.173 on Debian 13 listed both with no extra feature switch. That’s where I ran the experiment.
+
+Each round began with a direct load of Harbor in its own browser context. I checked the text and computed color and took a picture of just the departure card. That gave me a reference from the same machine for the next six clicks. Each click got a fresh Hill document. The browser recorded one hard navigation per document throughout.
+
+## The good trip I almost threw away
+
+In one version the app draws Harbor first and schedules the address change for 260 milliseconds later. You might see that order in a router that waits for something else to finish before updating history.
+
+Look at the first such trip in the recording. The original Hill document had navigation ID `8557`. The browser reported the Harbor paint under `8557` too. When the soft navigation arrived, its ID was `8564`.
+
+Join the two records by navigation ID and the Harbor paint disappears. It was sitting there in the trace the whole time. Both records carry the same **interaction ID, `7563`**. That’s the link [Chrome’s measurement guide](https://developer.chrome.com/docs/web-platform/soft-navigations) recommends following when a paint can precede the URL update.
+
+The same thing happened on all five of those trips. At the median the browser presented Harbor 248.7 ms before the page marked the return from `pushState`. Reverse the starting order of the experiment and the gap was 250.1 ms. If I’d started observing only after the router reported success, I’d have put the interesting part of this trip outside my own recording window.
+
+## The trip with two plausible finish lines
+
+Next I put the address change first and gave the board a 700 ms timer. While it waited, it displayed “Looking up departures…”. Both the lookup message and the larger Harbor card produced paints with the same interaction ID.
+
+In the first run, the median offset for the URL mark was **0.4 ms**. The lookup message came in at **19 ms** and the Harbor card at **715 ms**. The second run gave 0.4, 15.6 and 711.6 ms. Each median covers five trips. For the paints I subtracted the time our click handler started from the entry’s `presentationTime`. The observer callback had its own arrival time, which I kept separately.
+
+I also asked the agent to look twice, starting no earlier than 400 and 1250 ms after the handler began. Every early sample on this path still showed the lookup message. Every final one showed Harbor. Those two pictures bracket the change. They can’t tell us the first instant a passenger could read the sign.
+
+The delay was my input. The useful finding is that the very first paint was a perfectly good answer to “Did anything happen?” and a poor answer to “Which pier do I need?”
+
+## What would pass review?
+
+The healthy trips were an ordinary switch, the paint-first trip and the delayed trip. The other three changed the URL but kept Hill, drew Lake or put Harbor’s words on Hill’s purple card. I scored the outcome at the final sample. A product with a tighter deadline could quite reasonably fail the delayed version too.
+
+Here’s one run of five rounds. The reverse replay produced the same counts. Both paint checks require the Harbor URL and a soft navigation to it. They differ in how they look for an associated paint.
+
+| Evidence for passing | Wrong accepted / 15 | Good rejected / 15 |
+| --- | ---: | ---: |
+| Harbor URL | 15 | 0 |
+| Paint joined by navigation ID | 10 | 5 |
+| Paint joined by interaction ID | 10 | 0 |
+| URL and exact final text | 5 | 0 |
+| URL, text and matching card crop | 0 | 0 |
+
+Fixing the join saved five good trips. It didn’t catch a single additional bad one. Lake really did paint in response to our click. The browser got that part right.
+
+Two other controls stayed on Hill. Clicking Enlarge replaced the heading with a larger one and produced an interaction paint each time. Changing the viewport scale to 1.5 through the browser’s debugging protocol changed the picture without producing either entry. Neither control produced a soft navigation. I kept both out of the table.
+
+## Two lines for the release report
+
+I’d ask the agent to lead with the destination a passenger actually got. “Harbor requested. Lake shown. Wrong departure.” Underneath, keep the click ID and the relevant paint times. That gives the person diagnosing the fault a way back into the trace without making them rediscover the fault in it.
+
+For this fixed board I could compare the PNG of a 350 × 280 region with the direct reference from the same round. If the station added a ticking clock, I’d narrow that comparison to the stable parts. An exact image match across different fonts or devices would be a brittle promise.
+
+The [fixture, support probes, audit and two raw recordings](https://github.com/nelson-o/nelson-o.github.io/tree/ee1412cbbb4d91bd21bc24ea14ae0940de853cd6/docs/research/261225-route-paint) use Node 24.19.0 and a headless desktop viewport of 390 × 700 CSS pixels. The agent ran fixed checks on deliberately chosen cases. I didn’t measure model accuracy, a physical pinch, other browser engines or production traffic. These offsets describe the local example. They aren’t a Core Web Vitals or CrUX result.
