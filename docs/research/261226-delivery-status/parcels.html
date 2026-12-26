@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Parcel desk</title>
+<style>
+ body { margin: 20px; font: 18px sans-serif; color: #14283c }
+ button { color: inherit; font: inherit; border: 1px solid; background: white; padding: 12px }
+ ul { list-style: none; margin: 0; padding: 10px 0 }
+ li button { width: 100%; text-align: left; margin: 6px 0 }
+ span { display: block; font-size: 16px; margin-top: 6px }
+</style>
+<h1>Parcels</h1>
+<button id="refresh">Refresh</button>
+<ul></ul>
+<output></output>
+<script>
+  const mode = location.hash.slice(1)
+  const first = { A17: 'Expected 9 Jan 2027', B42: 'Expected 10 Jan 2027' }
+  const next = { B42: 'Expected 11 Jan 2027', A17: 'Delivered 9 Jan 2027' }
+  const list = document.querySelector('ul')
+  function paint(rows) {
+    list.replaceChildren()
+    for (const [id, fact] of Object.entries(rows)) {
+      const li = document.createElement('li')
+      const button = document.createElement('button')
+      button.id = id
+      const title = document.createElement('strong')
+      title.id = 'title-' + id
+      title.textContent = 'Track ' + id
+      const status = document.createElement('span')
+      status.id = 'fact-' + id
+      status.textContent = mode === 'visible' && id === 'A17' ? first[id] : fact
+      button.append(title, status)
+      button.onclick = () => { document.querySelector('output').value = id }
+      li.append(button)
+      list.append(li)
+    }
+  }
+  const describe = (button, id) => {
+    button.setAttribute('aria-labelledby', 'title-' + button.id)
+    button.setAttribute('aria-describedby', 'fact-' + id)
+  }
+  paint(first)
+  document.querySelector('#refresh').onclick = () => {
+    paint(next)
+    for (const [index, button] of [...list.querySelectorAll('button')].entries()) {
+      const id = button.id
+      if (mode === 'split') describe(button, id)
+      if (mode === 'crossed') describe(button, Object.keys(first)[index])
+      if (mode === 'short' && id === 'A17') button.setAttribute('aria-label', 'Track A17')
+      if ((mode === 'status' && id === 'A17') || (mode === 'date' && id === 'B42')) {
+        button.setAttribute('aria-label', 'Track ' + id + ' ' + first[id])
+      }
+      if (mode === 'conflict' && id === 'A17') {
+        const previous = document.createElement('span')
+        previous.hidden = true
+        previous.id = 'previous'
+        previous.textContent = first[id]
+        document.body.append(previous)
+        button.setAttribute('aria-describedby', previous.id)
+      }
+    }
+    document.body.dataset.refreshed = 'yes'
+  }
+</script>
+</html>
