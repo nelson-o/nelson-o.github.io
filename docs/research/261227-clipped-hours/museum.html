@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Museum tickets</title>
+<style>
+  body { margin: 16px; font: 16px/1.5 "Liberation Sans", sans-serif; color: #172136; background: white }
+  article { width: 220px; padding: 12px; border: 1px solid; margin-top: 16px }
+  p { margin: 0; font-size: 16px }
+  .large p { font-size: 32px }
+  time { display: inline-block; position: relative; vertical-align: top; white-space: nowrap }
+  .stack time { display: block; width: max-content }
+  .wide p { white-space: nowrap }
+  .wide section, .short section, .tail time { overflow: hidden }
+  .short section { height: 1.5em }
+  .tail time { max-width: 60px }
+  .cover time::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 1.15em; background: white }
+  .reference section, .reference time { overflow: visible }
+  .reference time::after { display: none }
+  .blank time { color: transparent }
+</style>
+<button>Large text</button>
+<article>
+  <strong>Museum</strong>
+  <section><p><span>Last entry at</span> <time>18:45</time></p></section>
+</article>
+<script>
+  const [variant, language] = location.hash.slice(1).split('-')
+  document.body.className = variant
+  if (language === 'fr') {
+    document.documentElement.lang = 'fr'
+    document.querySelector('span').textContent = 'Dernière entrée à'
+    document.querySelector('strong').textContent = 'Musée'
+    document.querySelector('button').textContent = 'Agrandir le texte'
+  }
+  document.querySelector('button').onclick = () => document.body.classList.toggle('large')
+</script>
+</html>
