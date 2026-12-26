@@ -1,0 +1,69 @@
+---
+title: "Both dates are right. Which parcel was delivered?"
+date: 2026-12-26
+summary: "Web verification with agents, case 7. Refresh a list of two parcels and the dates trade places in the accessibility tree. Even a check for the correct date on the correct button can miss a second answer."
+published: false
+translationKey: 261226-delivery-status
+tags: [agents, web-infra, code-review]
+---
+
+Would you walk downstairs to collect A17? On the parcel desk’s screen it says **Delivered 9 Jan 2027**. The button for tracking A17 has an accessible description that says **Expected 11 Jan 2027**.
+
+I gave a verification agent a list with just two parcels. It found both of the updates I asked it to look for. I could even point to the exact button carrying each update. They were each other’s buttons.
+
+## A change of order
+
+Here’s the dispatch sheet I wrote for the experiment. At first, A17 is due on January 9 and B42 on January 10. Press Refresh and two things happen. A17 arrives on the promised day. B42 slips a day, to January 11. The parcel still in transit moves to the top.
+
+That gives us a useful pair. One parcel changes status but keeps its date. The other keeps its status but changes date. A check that only looks for new dates will have very little to say about the parcel you could go downstairs and collect.
+
+In the fictional directory each row is a button. It shows a tracking action with the parcel ID and a second line with the status and date. One version used the old row positions to connect the buttons to their descriptions after the list refreshed. Here’s what Chromium exposed for the first row.
+
+```text
+Visible       Track B42
+              Expected 11 Jan 2027
+Name          Track B42
+Description   Delivered 9 Jan 2027
+```
+
+The reference still pointed to a real piece of text. There was no missing element to complain about. Somebody checking for the phrase “Delivered 9 Jan 2027” anywhere in the list would get a match. The recipient of B42 would have a good reason to ask where it was.
+
+## Decide what the button owes the reader
+
+For this example I asked for one current answer per parcel. The action and ID have to appear in the button’s accessible name. The status and date can follow them in that name, or appear in the button’s accessible description. That second arrangement lets the action keep a short name. If the design requires the status to be available from the name alone, I’d change that decision before running the test.
+
+Both arrangements can use the same visible text. One button gets its full name from its contents. Another uses `aria-labelledby` to reference its title and `aria-describedby` to reference its own status line.
+
+An explicit label introduces a different possibility. On A17 I tried adding `aria-label="Track A17"`. The second line stayed on the screen, but the computed name stopped at A17 and the description was empty. You can follow the order of those choices in the [W3C recommendation of December 18, 2018](https://www.w3.org/TR/2018/REC-accname-1.1-20181218/).
+
+I used [Chromium’s accessibility protocol](https://chromedevtools.github.io/devtools-protocol/tot/Accessibility/) to read each button’s role, name and description before and after a real click on Refresh. The [Playwright assertions](https://playwright.dev/docs/api/class-locatorassertions) agreed with the names and descriptions I collected. That agreement tells me the instruments read the same values. The separate dispatch sheet tells me whether those values make sense.
+
+## The button with two answers
+
+The most useful failure came after I’d started checking each parcel individually. I left the correct full name on A17 and connected its description to a hidden line left over from before the refresh. The name said Delivered. The description still said Expected. Both said January 9.
+
+A check for the right phrase on the right button passed. So did an exact comparison of the full name. That second check also rejected a perfectly good version that put the date in the description. I’d managed to be too strict and too lenient with the same assertion.
+
+To measure the difference, I ran eight versions in fresh browser contexts. Alongside the two healthy versions, I shortened a name, kept an old status, kept an old date, crossed the references, left a conflicting description and, as a visible control, kept the old status on screen as well as in the name.
+
+Four rounds rotated the order. A second recording reversed the whole sequence. Each rule judged 16 healthy and 48 faulty lists. One bad parcel failed the visit. A false pass means the fault escaped. A false failure means a healthy list was rejected.
+
+| What the agent checked | False passes | False failures |
+| --- | ---: | ---: |
+| Same list pixels as a healthy reference | 40 | 0 |
+| Correct visible text on each button | 40 | 0 |
+| Both buttons have names | 48 | 0 |
+| Both updates occur somewhere in the names and descriptions | 16 | 0 |
+| Each name matches the full phrase exactly | 8 | 8 |
+| Each button includes its expected fact | 8 | 0 |
+| Each parcel has exactly one matching status and date across both fields | 0 | 0 |
+
+The screenshot caught the visible fault every time. I’d keep that comparison. The other five faults left the list’s pixels unchanged.
+
+## The smallest report I’d ask for
+
+Give me A17, the expected status and date, then the name and description the browser returned, separately. With those four pieces I can tell whether to look at the label, the reference to another row or an old description that survived the update. Flattening everything into one string throws away that clue.
+
+The [fixture, independent audit and raw observations](https://github.com/nelson-o/nelson-o.github.io/tree/a01fd040e24e29cfc126efc0b9a7c92b9eff688a/docs/research/261226-delivery-status) use Node 24.19.0, Playwright 1.59.1 and headless Chromium 147.0.7727.15 on Debian 13, at 390 × 700 CSS pixels. The parser understands this small English vocabulary. It would need different rules for translated dates or a tracking history that deliberately includes several events.
+
+The agent executed a fixed experiment. The counts say how these checks handled the examples we chose. They don’t measure model skill or the frequency of real delivery errors. We also haven’t heard a screen reader announce either version. Before deciding a short name and a separate description work equally well for people deciding whether to head downstairs, I’d listen to both.
