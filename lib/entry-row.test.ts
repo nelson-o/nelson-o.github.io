@@ -20,6 +20,19 @@ describe("landing entry rows", () => {
     expect(markup).not.toContain("undefined");
   });
 
+  it("puts the title first and omits empty summaries without losing cover or metadata", () => {
+    const markup = renderToStaticMarkup(createElement(EntryRow, {
+      entry: { ...entry, section: "ideas", summary: " ", cover: "./sample.png",
+        tags: ["platform", "agents", "teams", "delivery"] }, locale: "en",
+    }));
+    expect(markup).not.toMatch(/<p\b/);
+    expect(markup).toMatch(/<h3.*<span>Ideas<\/span>.*<time.*<picture/);
+    expect(markup).toContain("/covers/post-");
+    expect(markup).toContain('sizes="(min-width: 640px) 160px, 80px"');
+    expect(markup.match(/>#[^<]+</g)).toHaveLength(3);
+    expect(markup).not.toContain("#Delivery and CI");
+  });
+
   it("caps the landing list at ten entries and links to the full archive", () => {
     const entries = Array.from({ length: 11 }, (_, i) => ({ ...entry, slug: `entry-${i}`, title: `Entry ${i}` }));
     const markup = renderToStaticMarkup(createElement(LocalizedHomePage, {

@@ -17,10 +17,10 @@ for (const width of [390, 1280]) for (const deviceScaleFactor of [1, 2, 3]) {
         for (const route of ["/en/", "/en/ideas/"]) {
           await page.goto(`${route}?theme=${theme}`);
           const thumbnail = page.locator("[data-entry-row] [data-entry-cover] img:visible").first();
-          expect(await selectedWidth(thumbnail)).toBe(deviceScaleFactor * 160);
+          expect(await selectedWidth(thumbnail)).toBe(width < 640 ? (deviceScaleFactor === 3 ? 320 : 160) : deviceScaleFactor * 160);
           await expect(thumbnail).toHaveAttribute("alt", "");
           const display = await thumbnail.evaluate((img) => img.getBoundingClientRect().width);
-          expect(display).toBe(width < 640 ? 112 : 160);
+          expect(display).toBe(width < 640 ? 80 : 160);
         }
 
         await page.goto(`/en/ideas/agent-loops/?theme=${theme}`);

@@ -12,8 +12,8 @@ for (const locale of ["en", "zh-tw", "zh-cn", "ja"]) {
         const count = await rows.count();
         expect(count).toBeGreaterThan(0);
         const texts = await summaries.allTextContents();
-        await expect(summaries.first()).toHaveCSS("white-space", "nowrap");
-        await expect(summaries.first()).toHaveCSS("text-overflow", "ellipsis");
+        await expect(summaries.first()).toHaveCSS("-webkit-line-clamp", "2");
+        await expect(summaries.first()).toHaveCSS("overflow", "hidden");
 
         await page.emulateMedia({ media: "print" });
         await expect(summaries).toHaveText(texts);
@@ -33,8 +33,8 @@ for (const locale of ["en", "zh-tw", "zh-cn", "ja"]) {
         expect(await summaries.evaluateAll((elements) => elements.some((element) =>
           element.clientHeight > parseFloat(getComputedStyle(element).lineHeight) * 1.5))).toBe(true);
         await page.emulateMedia({ media: "screen" });
-        await expect(summaries.first()).toHaveCSS("white-space", "nowrap");
-        await expect(summaries.first()).toHaveCSS("text-overflow", "ellipsis");
+        await expect(summaries.first()).toHaveCSS("-webkit-line-clamp", "2");
+        await expect(summaries.first()).toHaveCSS("overflow", "hidden");
         await expect(rows.first()).toHaveCSS("break-inside", "auto");
       });
     }
