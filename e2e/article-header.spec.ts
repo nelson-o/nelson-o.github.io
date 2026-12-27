@@ -5,7 +5,7 @@ import { getLandingTabsCopy } from "../lib/i18n-landing-tabs";
 import { getEntryBySlug } from "../lib/mdx/content";
 import { estimateReadingMinutes, getArticleSeries } from "../lib/article-header";
 
-for (const locale of locales) for (const width of [320, 390, 1280]) {
+for (const locale of locales) for (const width of [320, 390, 768, 1280]) {
   test(`${locale} ${width}: article header exposes topics and series navigation`, async ({ page }) => {
     const entry = getEntryBySlug(locale, "ideas", "agent-loops")!;
     const copy = getArticleHeaderCopy(locale);
@@ -28,6 +28,16 @@ for (const locale of locales) for (const width of [320, 390, 1280]) {
       await expect(header.locator("[data-article-series]")).toContainText(copy.part(series.part, series.total));
       const cover = header.locator("img:visible");
       await expect(cover).toHaveAttribute("loading", "eager");
+      expect(await header.evaluate((el) => [...el.querySelectorAll("h1,p,[data-article-published]")]
+        .slice(0, 3).map((node) => node.tagName))).toEqual(["H1", "P", "SPAN"]);
+      const bounds = (await cover.boundingBox())!;
+      if (width >= 1024) {
+        expect(bounds.width).toBe(300);
+        expect(bounds.x).toBe((await page.locator("[data-article-toc]").boundingBox())!.x);
+      } else {
+        expect(bounds.width).toBe(width - 32);
+        expect(bounds.height).toBeLessThanOrEqual(144);
+      }
       expect((await cover.boundingBox())!.y).toBeGreaterThan((await header.locator("h1").boundingBox())!.y);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const topic = header.getByRole("navigation", { name: copy.tags }).getByRole("link").first();

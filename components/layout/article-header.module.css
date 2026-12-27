@@ -1,5 +1,6 @@
-.root { display: grid; gap: 1rem; margin-bottom: 2rem; }
-.metadata, .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem 1rem; }
+.root { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-bottom: 1.5rem; }
+.intro { display: grid; gap: 0.75rem; min-width: 0; overflow-wrap: anywhere; }
+.metadata, .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; }
 .metadata { font-size: var(--font-size-sm); color: var(--subtle); }
 .metadata time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .chip {
@@ -13,9 +14,22 @@
 }
 .chip:hover, .series a:hover { text-decoration: underline; }
 .chip:focus-visible, .series a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.title { margin: 0; max-width: 26ch; font-size: var(--font-size-4xl); line-height: var(--line-height-heading); color: var(--ink); overflow-wrap: anywhere; }
+.title { margin: 0; max-width: 32ch; text-wrap: balance; font-size: var(--font-size-4xl); line-height: var(--line-height-heading); color: var(--ink); overflow-wrap: anywhere; }
 .summary { margin: 0; max-width: var(--prose-width); color: var(--muted); font-size: var(--font-size-lg); }
-.series { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0; padding: 1rem; background: var(--color-panel); border-radius: var(--radius-md); font-size: var(--font-size-md); }
+.series { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0; padding: 0.5rem 0.75rem; background: var(--color-panel); border-radius: var(--radius-md); font-size: var(--font-size-md); }
 .series a { color: var(--accent); text-underline-offset: 0.2em; }
 .series span { color: var(--muted); }
 .cover { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 1200 / 742; object-fit: cover; border-radius: var(--radius-xl); background: var(--surface); }
+
+@media screen and (min-width: 1024px) {
+  .root { grid-template-columns: minmax(0, 1fr) 300px; gap: 3rem; align-items: center; }
+}
+
+/* Only the generated, theme-paired decoration can be cropped. */
+@media screen and (max-width: 1023px) {
+  .root picture:not(:only-child) .cover { height: clamp(6rem, 28vw, 9rem); }
+}
+
+@media print {
+  .root { grid-template-columns: minmax(0, 1fr) 24%; align-items: center; }
+}

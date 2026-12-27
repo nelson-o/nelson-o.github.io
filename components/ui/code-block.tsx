@@ -6,7 +6,7 @@ import styles from "./code-block.module.css";
 
 type Props = {
   text: string;
-  language?: string;
+  language: string;
   copy: ReturnType<typeof getCodeBlockCopy>;
   children: ReactNode;
 };
@@ -36,7 +36,7 @@ export function CodeBlock({ text, language, copy, children }: Props) {
   return (
     <div className={styles.root} data-code-block="">
       <div className={styles.toolbar}>
-        <span className={styles.language}>{!language || ["txt", "text", "plaintext"].includes(language) ? copy.plain : language}</span>
+        <span className={styles.language}>{language}</span>
         <button type="button" hidden={!ready} onClick={copyCode}>{copy.copy}</button>
       </div>
       {children}
