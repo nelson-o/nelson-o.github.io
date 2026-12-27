@@ -16,14 +16,14 @@ export function EntryRow({ entry, locale, priority = false, showTags = true, isD
     <Link href={getHrefWithLocale(locale, `/${entry.section}/${entry.slug}`)}
       className={styles.row} aria-label={isDraft ? `${entry.title} (Draft)` : entry.title} data-entry-row="">
       <div className={styles.content}>
-        <h3 className={styles.title}>{entry.title}</h3>
+        <h3>{entry.title}</h3>
         {isDraft && <span className={styles.draftBadge}>Draft</span>}
-        {entry.summary?.trim() && <p className={styles.summary}>{entry.summary}</p>}
+        {entry.summary?.trim() && <p>{entry.summary}</p>}
       </div>
       <div className={styles.details}>
         <div className={styles.metadata}>
           <span>{getLandingTabsCopy(locale)[entry.section]}</span>
-          <time className={styles.date} dateTime={entry.date}>{entry.date}</time>
+          <time dateTime={entry.date}>{entry.date}</time>
         </div>
         {showTags && entry.tags?.length ? <div className={styles.tags}>
           {entry.tags.slice(0, 3).map((tag) => <span key={tag}>#{tags[tag][locale]}</span>)}
