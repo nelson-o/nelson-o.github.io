@@ -1,0 +1,72 @@
+---
+title: "The switch is off. When did that request start?"
+date: 2026-12-27
+summary: "Web verification with agents, case 9. A map sends one last statistics request. A delayed reply made a healthy page look broken, and two identical messages let a real fault through."
+published: false
+translationKey: 261227-last-request
+tags: [agents, web-infra, code-review]
+---
+
+Imagine a bug report with a screenshot of a switch marked **Off** and a network log showing that a statistics request finished a moment later. Would you send the change back?
+
+I gave a verification agent two versions of a fictional island map. On both, a visitor turned on optional statistics, opened the map, changed their mind and switched statistics off. Both versions remembered the choice after a reload. Both finished a statistics request after the page said it had saved the change.
+
+I’d accept one version and send the other back. The difference was a second request with exactly the same contents as the first.
+
+## What does the switch promise?
+
+For this map, once the visitor sees **Saved off**, the page must stop starting new statistics requests. That includes sending an old event again. A request already underway can finish. Saving the preference itself still has to work.
+
+That’s a small enough promise to test. I’d make a separate decision about cancelling work in progress or deleting data already received. Neither question can be answered by looking at the final position of a checkbox.
+
+The whole experiment runs on the local machine. A tiny HTTP server accepts two kinds of POST. The page sends the word `off` to `/choice` to save the setting. Map activity goes to `/stats`. The server records the path and body as it receives each message. It never contacts an analytics service.
+
+## Hold the reply
+
+A fast connection makes a poor test partner here. By the time the agent gets to the switch, the callback I want to exercise might already have run. I kept that fast path as a control, then gave the server one job in the other cases. Read the entire first `map-open` message and hold the reply.
+
+The agent waited until both the browser and the server had recorded the first request. It switched statistics off, waited for the preference save and checked the screen and stored value. Only then did the server send the reply. Here’s the order that matters in the two versions.
+
+```text
+Before the click     #1 POST /stats   map-open
+During the save      #2 POST /choice  off
+Screen               Saved off
+Server               release reply to #1
+Healthy              #1 finishes
+Faulty               #1 finishes, #3 POST /stats  map-open
+```
+
+In the healthy version, the code that resumed after the reply read the current setting and stopped. In the faulty one, the page sent `map-open` again. A report that grouped messages by their contents would give me the same list of event names for both versions. I wanted to keep the number of times each message went out.
+
+[Playwright’s request events](https://playwright.dev/docs/api/class-request) make that distinction useful. The page issues a request, receives a response and finishes downloading the body. I attached the observer before loading the map and kept a number for each request through those stages.
+
+An unexpected detail showed up in the raw logs. On 28 of the first 30 visits, the local server’s callback appeared in the log before the driver’s notification that the browser had issued the first POST. The second run had 27. That’s the order in which two observers reported to the test program. I wouldn’t use it to reconstruct the trip across the network. Holding the reply gave me a much simpler fact to rely on. Both observers had seen the request before the visitor touched the switch.
+
+## Stay for one more click
+
+I tried two more ways to break the map. In one, the callback decided whether to send `map-ready` using the setting it had remembered when the visitor opened the map. In the other, the page stayed quiet until the visitor clicked **Show legend**. That button’s handler still had the old setting.
+
+That last case changed the instructions I’d give an agent. Ask it to open the legend, check that blue means water and then reload. Waiting for the map to look finished would have left the only faulty action untouched.
+
+Each run used six rounds of the five versions in different orders. Every visit got a fresh browser context and server. A separate Python script checked the browser records and server receipts against an expected sequence for each version. It also checked that only the preference save started between the click and confirmation. A missing receipt invalidated the run.
+
+Both runs gave the same results. The table shows **one run**, with 18 faulty visits and 12 healthy ones.
+
+| What the check required | Faulty visits accepted | Healthy visits rejected |
+| --- | ---: | ---: |
+| Switch and stored choice off through reload | 18 | 0 |
+| No POST from the click onward | 0 | 12 |
+| No statistics request finished after confirmation | 0 | 6 |
+| No unfamiliar statistics message after confirmation | 6 | 0 |
+| No new statistics request through map readiness | 6 | 0 |
+| No new statistics request from confirmation through reload | 0 | 0 |
+
+The two checks that missed six visits each would send a developer to different places. One lost the repeated message by comparing values. The other went home before the legend opened.
+
+## What I’d ask for in review
+
+Show me the action that changed the setting, the request that saved it and every optional request that started after confirmation. Keep repeated messages separate. Then name the last action the test exercised. That last line tells me where the evidence ends.
+
+The [fixture, two recordings and audit](https://github.com/nelson-o/nelson-o.github.io/tree/7d2cea04142a3a4b3c62eed857c940c33247cab1/docs/research/261227-last-request) use Debian 13, Node 24.19.0, Playwright 1.59.1 and headless Chromium 147.0.7727.15 at 390 × 640. The example uses [Fetch](https://fetch.spec.whatwg.org/) and [HTML Web Storage](https://html.spec.whatwg.org/multipage/webstorage.html), whose living standards both showed December 21, 2026 updates when checked.
+
+These scripted visits cover one tab with service workers blocked. A later timer, a second tab or a background sender would need its own test. The results say how these particular checks handled planted faults. They don’t establish legal compliance, behavior on a live site or how reliably a model could discover the problem on its own.
