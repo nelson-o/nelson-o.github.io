@@ -1,0 +1,60 @@
+---
+title: "Where did the last 45 minutes go?"
+date: 2026-12-27
+summary: "Web verification with agents, case 8. A museum card says “Last entry at 18” after the text grows. The page fits, the time is visible to Playwright and the DOM still says 18:45. Here’s how to find the missing digits."
+published: false
+translationKey: 261227-clipped-hours
+tags: [agents, web-infra, code-review]
+---
+
+It’s 18:10 and you’re outside a museum. Would you walk up to the ticket desk if the sign on your phone read **Last entry at 18**?
+
+In the little museum I built for this test, you have another 35 minutes. You can find that out by making the text smaller. I wanted a verification agent to catch the problem before anyone had to try that.
+
+So I gave it a very narrow assignment. On the English and French cards, press the large text button and show me whether the entire time, **18:45**, still appears. Let the designer move it to a new line if that helps.
+
+## A convincing answer to a different question
+
+The browser had 390 CSS pixels across. The page used 390. The time element was visible according to Playwright, and its text was exactly right. Those three statements held even on the French card where I couldn’t see a single digit.
+
+There’s a good reason to keep each of those checks. A page wider than the viewport deserves a look. A missing element or a typo in the time needs a fix. But [Playwright’s visibility check](https://playwright.dev/docs/actionability) can pass for an element with a box even when another box cuts off its contents.
+
+The museum card gave the sentence 220 pixels. On one version I kept everything on one line and set the surrounding section to `overflow: hidden`. The [CSS Overflow specification](https://www.w3.org/TR/css-overflow-3/) explains where that section clips its contents. It had a perfectly good way of keeping the page narrow. It just happened to use up the minutes.
+
+## Follow the time through the card
+
+I selected the text inside the time element with a DOM Range and read its rectangles with `getClientRects()`. The [September 2025 CSSOM View draft](https://www.w3.org/TR/2025/WD-cssom-view-1-20250916/) describes how the browser uses font metrics for selected text. These rectangles let me ask where the browser laid out the digits.
+
+At 32 px, the English time started around x = 214 and ended around 294. Its own box accommodated it. The section ended at 249. That left enough room for “18”. After “Dernière entrée à”, the French time started around 287, already beyond that edge.
+
+Those coordinates gave me a useful review comment. I could point to the section that cut the line short. On a different card the sentence wrapped just fine, but the section still had its original 24 px height. Checking the bottom edge mattered as much as checking the right one.
+
+Then I tried a control that should defeat this approach. I placed a white patch over the end of the time. Every rectangle still fit. The screen read “18:”.
+
+## Take the digits out of the picture
+
+I needed a way to check the pixels without insisting that two good designs look alike. One of the healthy cards let the browser wrap the sentence naturally. The other always put the time on a separate line. A single approved screenshot would have made a design decision I’d deliberately left open.
+
+Instead, I took a screenshot, made just the time’s text transparent and took another. Anywhere a pixel changed, the time had contributed to the picture. I repeated the pair with clipping and the white patch disabled. I kept the widths, heights and line breaks in place and stopped the test if the time box or its text rectangles moved.
+
+That gave each card its own reference. On the enlarged English single line, 343 pixels changed when I took the time away. With the clip removed, 740 changed. For the French line the numbers were zero and 743. The comparison used the actual positions of the changed pixels. Equal totals alone could hide different shapes.
+
+## Which check earns a place in review?
+
+I tested six layouts in two languages. Alongside the two good layouts, I used the single line, the fixed height, a 60 px limit on the time itself and the white patch. The first three faults only showed up after enlargement. The patch covered digits at both sizes.
+
+Each visit started at 16 px and included a click to switch to 32 px. Three rounds varied the order. That made 36 visits and 72 states. I wrote down which states should show the whole time independently of the screenshot comparison. There were 42 complete and 30 incomplete.
+
+| Check | Incomplete times missed | Complete times rejected |
+| --- | ---: | ---: |
+| Page fits across the viewport | 30 | 0 |
+| Time is visible to Playwright and has the exact text | 30 | 0 |
+| Text fits its own element | 24 | 0 |
+| Text fits every clipping box | 12 | 0 |
+| Time leaves the same pixel pattern as its unblocked reference | 0 | 0 |
+
+I’d ask the agent to start with the exact text and the clipping boxes. For this ticket, a report saying “the time ends at 294 and the section ends at 249” tells a developer where to start. I’d spend the four screenshots on the few facts people actually plan around, particularly when badges or other layers can cover them.
+
+There’s a reason to keep that first text check. If both pictures said 18:15, I could get a beautiful match and still send you home early.
+
+The [fixture, recordings and independent audit](https://github.com/nelson-o/nelson-o.github.io/tree/16dc3051e5c9bb6315958326e15e93fb95755d12/docs/research/261227-clipped-hours) use Node 24.19.0, Playwright 1.59.1 and headless Chromium 147.0.7727.15 on Debian 13 at 390 × 480. The button changes the sentence’s CSS font size. Browser zoom, physical devices, other engines and assistive technology remain untested. The pixel method depends on a still scene and a controlled comparison. These are repeated scripted checks of deliberately chosen examples. They tell us nothing about how often a model would spot a problem on its own.
