@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Island map</title>
+<h1>Island map</h1>
+<label><input type="checkbox"> Optional map statistics</label>
+<p id="choice"></p>
+<button id="open">Open map</button>
+<p id="map"></p>
+<button id="legend" disabled>Show legend</button>
+<p id="key"></p>
+<script>
+  const variant = location.hash.slice(1)
+  const $ = selector => document.querySelector(selector)
+  const toggle = $('input')
+  const allowed = () => localStorage.getItem('statistics') === 'on'
+  const post = async (path, body) => {
+    const response = await fetch(path, { method: 'POST', body })
+    if (await response.text() !== 'ok') throw Error('Unexpected response')
+  }
+  const track = event => post('/stats', event)
+
+  toggle.checked = allowed()
+  $('#choice').textContent = allowed() ? 'On' : 'Off'
+  toggle.onchange = async () => {
+    localStorage.setItem('statistics', toggle.checked ? 'on' : 'off')
+    if (!allowed()) await post('/choice', 'off')
+    $('#choice').textContent = allowed() ? 'On' : 'Saved off'
+  }
+  $('#open').onclick = async () => {
+    const atOpen = allowed()
+    if (atOpen) {
+      await track('map-open')
+      if (variant === 'repeat') await track('map-open')
+      if (variant === 'queued' ? atOpen : allowed()) await track('map-ready')
+    }
+    $('#map').textContent = 'Map ready'
+    $('#legend').disabled = false
+    $('#legend').onclick = async () => {
+      if (variant === 'listener' ? atOpen : allowed()) await track('legend')
+      $('#key').textContent = 'Blue means water'
+    }
+  }
+</script>
+</html>
