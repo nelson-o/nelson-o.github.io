@@ -47,11 +47,23 @@ test("returning after a pointer activation does not restore an old keyboard targ
   await expect(rows.first()).not.toBeFocused();
 });
 
-for (const locale of ["en", "zh-tw"]) {
-  test(`${locale}: Back from an article resumes after the Archive year jump`, async ({ page }) => {
+for (const [locale, nativeJump] of [["en", false], ["zh-tw", false], ["en", true]] as const) {
+  test(`${locale}: Back from an article resumes after the Archive year jump${nativeJump ? " (native history)" : ""}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 650 });
     await page.goto(`/${locale}/posts/?theme=dark`);
     const jump = page.locator("[data-archive-years]").getByRole("link", { name: "2026" });
+    if (nativeJump) {
+      // Model the interval before the router wraps pushState, only for the year fragment.
+      await page.waitForFunction(() => history.state !== null);
+      await page.evaluate(() => {
+        const push = history.pushState;
+        history.pushState = function (data, unused, url) {
+          if (url !== "#archive-year-2026") return push.call(this, data, unused, url);
+          history.pushState = push;
+          History.prototype.pushState.call(this, data, unused, url);
+        };
+      });
+    }
     await jump.focus();
     await page.keyboard.press("Enter");
     const archive = new URL(`/${locale}/posts/?theme=dark#archive-year-2026`, page.url()).href;

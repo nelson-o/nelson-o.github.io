@@ -32,7 +32,9 @@ export function ArchiveReturnFocus() {
         const heading = document.getElementById(link.hash.slice(1));
         if (heading && !event.defaultPrevented) {
           event.preventDefault();
-          if (location.hash !== link.hash) history.pushState(null, "", link.hash);
+          // A jump can precede Next's history wrapper. Keep the current router state
+          // so Back can restore this document and the row saved below.
+          if (location.hash !== link.hash) history.pushState(history.state, "", link.hash);
           heading.scrollIntoView();
           heading.focus({ preventScroll: true });
         }
