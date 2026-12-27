@@ -12,3 +12,8 @@
   .toolbar { break-after: avoid; }
   .language { color: inherit; }
 }
+
+/* Reserve the copy target before hydration without adding whitespace to print or JS-off views. */
+@media screen and (scripting: enabled) {
+  .toolbar { min-height: 44px; }
+}

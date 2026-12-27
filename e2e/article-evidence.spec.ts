@@ -14,6 +14,18 @@ for (const locale of locales) {
     await expect(code).toHaveText("Human -> Governance -> Continuous Agent Runtime");
     await expect(cell).toBeVisible();
     await expect(code).toHaveCSS("font-size", "14px");
+    const copy = block.getByRole("button");
+    await expect(copy).toBeVisible();
+    // Reproduce the server-rendered toolbar before the copy control is enabled.
+    const shift = await copy.evaluate((button) => {
+      const pre = button.closest("[data-code-block]")!.querySelector("pre")!;
+      const ready = pre.offsetTop;
+      button.setAttribute("hidden", "");
+      const initial = pre.offsetTop;
+      button.removeAttribute("hidden");
+      return ready - initial;
+    });
+    expect(shift).toBe(0);
     await page.addStyleTag({ content: "[data-article-prose] { --font-size-md: 28px; }" });
     await page.evaluate(() => document.fonts.ready);
     for (const region of [code, table]) {
