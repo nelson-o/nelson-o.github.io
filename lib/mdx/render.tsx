@@ -31,8 +31,10 @@ function MdxPre({ children, locale, ...props }: React.HTMLAttributes<HTMLPreElem
   if (React.isValidElement<CodeElementProps>(child) && child.type === "code" &&
       (typeof child.props.children === "string" || child.props.children == null)) {
     const language = child.props.className?.match(/(?:^|\s)language-(\S+)/)?.[1];
-    return <CodeBlock text={child.props.children ?? ""} language={language} copy={getCodeBlockCopy(locale)}>
-      <pre {...props} tabIndex={0}>{children}</pre>
+    const copy = getCodeBlockCopy(locale);
+    const label = !language || ["txt", "text", "plaintext"].includes(language) ? copy.plain : language;
+    return <CodeBlock text={child.props.children ?? ""} language={label} copy={copy}>
+      <pre {...props} tabIndex={0} role="group" aria-label={label}>{children}</pre>
     </CodeBlock>;
   }
   return <pre {...props}>{children}</pre>;

@@ -22,7 +22,7 @@ describe("renderMdx", () => {
       expect(markup.match(/data-code-block=""/g)).toHaveLength(4);
       expect(markup.match(/hidden=""/g)).toHaveLength(4);
       expect(markup).toContain("Inline <code>unchanged</code>");
-      expect(markup).toContain('<pre tabindex="0"><code></code></pre>');
+      expect(markup).toContain(`<pre tabindex="0" role="group" aria-label="${getCodeBlockCopy(locale).plain}"><code></code></pre>`);
     });
   }
 
@@ -45,7 +45,7 @@ const answer = 42;
 
     const markup = renderToStaticMarkup(React.createElement(Content));
 
-    expect(markup).toContain('<pre tabindex="0">');
+    expect(markup).toContain('<pre tabindex="0" role="group" aria-label="ts">');
     expect(markup).toContain('class="language-ts"');
     expect(markup).toContain("const answer = 42;");
     expect(markup).not.toContain('data-mermaid-chart="true"');
