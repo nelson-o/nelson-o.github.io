@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Hall B</title>
+<style>
+  body { font: 18px system-ui; margin: 32px; }
+  section { display: flex; gap: 12px; margin: 54px 0 20px; }
+  b { display: block; width: 66px; line-height: 66px; text-align: center;
+      border: 2px solid navy; border-radius: 8px; }
+  button { font: inherit; padding: 12px; }
+  .found { outline: 4px solid navy; background: gold; }
+  .lift { animation: lift 300ms linear; }
+  .tint { animation: tint 300ms linear; }
+  @keyframes lift { 0%,100% { transform: none } 33%,67% { transform: translateY(-32px) } }
+  @keyframes tint { from { background: lightyellow } to { background: gold } }
+</style>
+<h1>Hall B</h1>
+<button>Find my seat</button>
+<section><b>B6</b><div><b id="seat">B7</b></div><b>B8</b></section>
+<output>Ready</output>
+<script>
+  const mode = location.hash.slice(1);
+  const preference = matchMedia('(prefers-reduced-motion: reduce)');
+  const atLoad = preference.matches;
+  const seat = document.querySelector('#seat');
+  function bounce() {
+    const start = performance.now();
+    function step() {
+      const ms = performance.now() - start;
+      if (ms >= 300) {
+        seat.style.transform = '';
+        return;
+      }
+      const dy = -32 * Math.min(1, ms / 100, (300 - ms) / 100);
+      seat.style.transform = 'translateY(' + dy + 'px)';
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+  document.querySelector('button').addEventListener('click', () => {
+    document.querySelector('output').value = 'Your seat is B7';
+    seat.classList.add('found');
+    if (!preference.matches) seat.classList.add('lift');
+    else if (mode === 'tint') seat.classList.add('tint');
+    else if (mode === 'seat' || (mode === 'cached' && !atLoad)) seat.classList.add('lift');
+    else if (mode === 'wrapper') seat.parentElement.classList.add('lift');
+    else if (mode === 'script') bounce();
+    else if (mode === 'late') setTimeout(bounce, 400);
+  }, {once:true});
+</script>
+</html>
