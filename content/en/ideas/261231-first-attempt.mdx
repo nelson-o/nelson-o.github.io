@@ -1,0 +1,60 @@
+---
+title: "The retry passed. Which click did we record?"
+date: 2026-12-31
+summary: "Web verification with agents, case 13. Two Playwright runs each left nine traces. One set showed nine successful clicks. The other had every timeout, including three HTTP 503s."
+published: false
+translationKey: 261231-first-attempt
+tags: [agents, web-infra, code-review]
+---
+
+A visitor opens a gallery page and tries to read the guide. The browser test gives up waiting to click **Open guide**. On the second attempt it works. You ask the verification agent for the trace, open the network panel and find a perfectly good response. The button works there too.
+
+Before increasing the timeout, I’d ask the agent to point to the failed click in that recording.
+
+In one run of this fictional gallery, there were nine such recordings. I couldn’t find a single failed click in them. In another run I had exactly as many files, and this time I could find all nine. The only setting I changed between those runs was which attempts Playwright should trace.
+
+## Two honest accounts of the same test
+
+Here’s the first pair of attempts from the case called `0-busy`, condensed from the browser observations. Both belonged to the same test in the same run.
+
+```text
+attempt 0   GET /guide   503   disabled   click timed out   output empty
+attempt 1   GET /guide   200   enabled    click returned    Gallery 14
+```
+
+The trace attached to attempt 1 was accurate. The mistake would be using that 200 to rule out an HTTP error on attempt 0. [Playwright Test](https://playwright.dev/docs/test-retries) starts a new worker after a failure and calls a test that passes on retry *flaky*. The report kept that distinction. A handoff that says only “passed” throws it away.
+
+Even “flaky” leaves a question open. Was the button still disabled because the page got a 503, or did it stay disabled after a good response? Both ended with the same one-second click timeout. Both eventually displayed the guide. To separate them, the agent needs to keep the request and the button observation together, under the same attempt number.
+
+## Giving the button three ways to fail
+
+I used a local HTTP server and a fresh browser context for every attempt. The page reads the response body before marking the guide request complete. The test waits for that marker and then asks Playwright to click the button by its accessible name. Only a trusted click can display the expected text, `Gallery 14`. No forced clicks.
+
+The ordinary page enables the button right away. A second healthy page schedules that change 180 milliseconds later. This is where a quick check of the disabled attribute can be unfair. Playwright can [wait for a button to become actionable](https://playwright.dev/docs/actionability) within the click budget. Across all four launches, the slow button was still disabled in 8 of 12 samples taken just before the click. All 12 opened the guide.
+
+I gave the other three pages one fault each on their first attempt. One serves a 503 and leaves the button disabled. Another serves a 200 and forgets to enable it. The third serves a 200 and enables it, but a transparent layer intercepts the pointer. Each retry gets the ordinary page on purpose. Recovery is a controlled input here. It tells us nothing about how often retrying a real failure would help.
+
+For every attempt I recorded the events for just `/guide`, the disabled state, the element at the button’s center and the output around the click. The center sample is a clue. In the obstruction case the failed click’s own log also identifies a div intercepting pointer events. The [request event sequence](https://playwright.dev/docs/api/class-request) matters just as much. All the 503 responses reached `requestfinished`. A listener for `requestfailed` alone would have missed every one.
+
+## Two piles of nine traces
+
+I ran the five pages three times each, rotating their order. Each launch produced six first passes and nine recoveries, or 24 attempts for 15 tests. I ran both policies again in reverse order. The counts below are **per launch** and repeated in the second pair.
+
+| Evidence | on-first-retry | retain-on-failure |
+| --- | ---: | ---: |
+| Tests reported flaky | 9 | 9 |
+| Saved traces with a failed click | 0 | 9 |
+| Saved traces with a successful retry | 9 | 0 |
+| Saved traces containing a 503 | 0 | 3 |
+
+I opened the archives programmatically and matched the click to its completion by call ID. This also let me check the status inside each recording against the separate browser log. The difference follows the [trace settings](https://playwright.dev/docs/api/class-testoptions#test-options-trace). Recording the first retry answers “what worked the second time?” Retaining failures lets us inspect what happened the first time, even after a recovery.
+
+There’s a useful limit to what those failed traces tell us. In six failed clicks the log said the button wasn’t enabled. Only three of those came with a 503. Even those three give me a response to investigate, not a reason why a service produced it.
+
+## What I’d ask the agent to hand back
+
+For a recurring timeout, I’d keep failed traces on that path while investigating, and ask for one short line per attempt with the request status, the action and its visible result. I’d keep the retry’s line beside the failed trace. If all we have is a successful replay, the initial response stays unknown. That’s a better starting point than turning the click budget up to five seconds.
+
+Retaining failures means recording passing attempts too, even though those files are discarded. I didn’t measure that cost. I’d limit the recording window and review who can see any captured page data before doing this on a real system. This example only reads a guide. Repeating a payment would require a separate decision about whether the first one took effect.
+
+[Run the gallery and inspect the attempt records](https://github.com/nelson-o/nelson-o.github.io/tree/28c0a45e06e8376421da3d651544a64f2337b5e7/docs/research/261231-first-attempt). I used [Playwright 1.59.1, released April 1, 2026](https://github.com/microsoft/playwright/releases/tag/v1.59.1), Node 24.19.0 and headless Chromium 147.0.7727.15 at 390 × 700 CSS pixels. The agent ran a fixed script and a separate audit of the planted cases. This exercise measures what evidence survives, with no estimate of model accuracy, other browsers or production failure rates.
