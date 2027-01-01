@@ -1,3 +1,4 @@
+import { PageCountChoice } from "@/components/privacy/page-count-choice";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { isProfileLocale, profileLocales, profileLanguageNames, getProfileHrefLang } from "@/lib/profile-locales";
@@ -36,6 +37,11 @@ export default async function PrivacyPage({ params }: Props) {
       </nav>
       <h2>{notice.contact}</h2>
       {email ? <a href={`mailto:${email}`}>{email}</a> : <p>{notice.pending}</p>}
+      <section id="page-counts">
+        <h2>{notice.counts.title}</h2>
+        <p>{notice.counts.body}</p>
+        <PageCountChoice label={notice.counts.label} unavailable={notice.counts.disabled} />
+      </section>
       {notice.sections.map(([title, text]) => <section key={title}><h2>{title}</h2><p>{text}</p></section>)}
       <nav aria-label="Provider policies">
         <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noreferrer">GitHub</a>

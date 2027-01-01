@@ -3,7 +3,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CommentConsent } from "@/components/privacy/comment-consent";
 import { locales } from "@/lib/i18n";
-import { analyticsConfigured, consentConfigured, consentMaxAge, consentVersion, type PrivacyConfig } from "./config";
+import { analyticsConfigured, privacyReviewed, consentConfigured, consentMaxAge, consentVersion, type PrivacyConfig } from "./config";
 import { outboundHost, publicLocation } from "./analytics";
 import { sourceGroup } from "./page-count";
 import { validReceipt } from "./runtime";
@@ -27,7 +27,15 @@ it.each(locales)("exports a compact unavailable comments fallback in %s", (local
 });
 
 describe("privacy release gate", () => {
-  it("requires review, a contact and a valid CMP ID before optional services", () => {
+  it("keeps page counts subject to review and contact independently of provider IDs", () => {
+    const independent = { ...config, cookiebotId: "", measurementId: "" };
+    expect(privacyReviewed(independent)).toBe(true);
+    expect(privacyReviewed({ ...independent, reviewed: false })).toBe(false);
+    expect(privacyReviewed({ ...independent, contact: "" })).toBe(false);
+    expect(consentConfigured(independent)).toBe(false);
+    expect(analyticsConfigured(independent)).toBe(false);
+  });
+  it("requires review, a contact and a valid CMP ID before external providers", () => {
     expect(consentConfigured(config)).toBe(true);
     for (const override of [{ reviewed: false }, { contact: "" }, { contact: "bad\nemail" }, { cookiebotId: "" }]) {
       expect(consentConfigured({ ...config, ...override })).toBe(false);
@@ -78,7 +86,9 @@ describe("minimized analytics", () => {
 describe("localized privacy notice", () => {
   it.each(profileLocales)("covers notice and controls for %s", (locale) => {
     const notice = privacyNotices[locale];
-    expect(notice.sections).toHaveLength(9);
+    expect(notice.sections).toHaveLength(8);
+    expect(notice.counts.body).toContain("90");
+    expect(notice.counts.body).toContain("180");
     expect(notice.sections.every(([title, text]) => title.length > 0 && text.length > 40)).toBe(true);
     expect(Object.values(privacyCopy[locale]).every(Boolean)).toBe(true);
   });

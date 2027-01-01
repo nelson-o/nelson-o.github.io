@@ -1,0 +1,42 @@
+.prompt {
+  position: sticky;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  z-index: 4;
+  box-sizing: border-box;
+  width: min(48rem, 100% - 16px);
+  max-height: 42dvh;
+  overflow: auto;
+  margin: 8px auto;
+  padding: 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 16px;
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
+  box-shadow: 0 4px 20px rgb(0 0 0 / 12%);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.prompt p { margin: 0 0 8px; }
+.prompt div { display: flex; gap: 6px; flex-wrap: wrap; }
+.prompt :is(a, button) {
+  display: grid;
+  place-items: center;
+  flex: 1 1 5rem;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+}
+.prompt:lang(de) a, .prompt:lang(vi) a { flex-basis: 13rem; }
+.prompt :is(a, button):hover { background: var(--color-panel); }
+.prompt :focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+:global(body:has(:focus-visible)) .prompt:not(:focus-within) { position: static; }
+@media print { .prompt { display: none; } }

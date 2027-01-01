@@ -13,12 +13,15 @@ export const privacyConfig: PrivacyConfig = {
 };
 
 export const productionHostname = "nelson-o.github.io";
-export const consentVersion = "2027-01-01";
+export const consentVersion = "2026-09-28";
 export const consentMaxAge = 180 * 24 * 60 * 60 * 1000;
 
+export function privacyReviewed(config: PrivacyConfig) {
+  return config.reviewed && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.contact);
+}
+
 export function consentConfigured(config: PrivacyConfig) {
-  return config.reviewed && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.contact)
-    && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(config.cookiebotId);
+  return privacyReviewed(config) && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(config.cookiebotId);
 }
 
 export function analyticsConfigured(config: PrivacyConfig) {
