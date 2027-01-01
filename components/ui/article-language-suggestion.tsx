@@ -8,7 +8,8 @@ import {
   getSuggestedArticleLocale,
   languageSuggestionStorageKey,
 } from "@/lib/article-locale-suggestion";
-import { getDictionary, getHrefWithLocale, getLocaleHrefLang, type Locale, type Section } from "@/lib/i18n";
+import { articleLanguageCopy } from "@/lib/i18n-article-language";
+import { getHrefWithLocale, getLocaleHrefLang, type Locale, type Section } from "@/lib/i18n";
 
 type ArticleLanguageSuggestionProps = {
   currentLocale: Locale;
@@ -30,34 +31,28 @@ export function ArticleLanguageSuggestionContent({
   slug,
   onDismiss,
 }: ArticleLanguageSuggestionContentProps) {
-  const suggestedDictionary = getDictionary(suggestedLocale);
+  const copy = articleLanguageCopy[suggestedLocale];
   const href = getHrefWithLocale(suggestedLocale, `/${section}/${slug}` as `/${string}`);
 
   return (
     <aside
       className={styles.languageSuggestion}
       lang={getLocaleHrefLang(suggestedLocale)}
-      aria-label={suggestedDictionary.articleLanguageSuggestion.label}
+      aria-label={copy.label}
     >
       <span>
-        {suggestedDictionary.articleLanguageSuggestion.message.replace(
-          "{locale}",
-          suggestedDictionary.localeLabel,
-        )}
+        {copy.message.replace("{locale}", copy.localeLabel)}
       </span>
       <Link className={styles.languageSuggestionLink} href={href}>
-        {suggestedDictionary.articleLanguageSuggestion.action.replace(
-          "{locale}",
-          suggestedDictionary.localeLabel,
-        )}
+        {copy.action.replace("{locale}", copy.localeLabel)}
       </Link>
       <button
         type="button"
         className={styles.languageSuggestionDismiss}
         onClick={onDismiss}
-        aria-label={suggestedDictionary.articleLanguageSuggestion.dismiss}
+        aria-label={copy.dismiss}
       >
-        {suggestedDictionary.articleLanguageSuggestion.dismiss}
+        {copy.dismiss}
       </button>
     </aside>
   );

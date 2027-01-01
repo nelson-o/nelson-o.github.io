@@ -15,6 +15,7 @@ type SiteShellProps = {
 };
 
 export async function SiteShell({ locale, dictionary, children }: SiteShellProps) {
+  const { settingsPanel, themeToggleToDark, themeToggleToLight, themeToggleToSystem } = dictionary;
   return (
     <div id="top" className={styles.shell} lang={getLocaleHrefLang(locale)}>
       <a href="#main-content" className={styles.skipLink}>
@@ -24,7 +25,11 @@ export async function SiteShell({ locale, dictionary, children }: SiteShellProps
         <Link href={getHrefWithLocale(locale, "/")} className={styles.title} aria-label={dictionary.site.displayTitle}>NELSON</Link>
         <SiteSectionLinks locale={locale} navigationLabel={dictionary.primaryNavigationLabel} />
         <SiteSearch key={locale} locale={locale} />
-        <ThemeToggle locale={locale} dictionary={dictionary} icon="theme" />
+        <ThemeToggle
+          locale={locale}
+          dictionary={{ settingsPanel, themeToggleToDark, themeToggleToLight, themeToggleToSystem }}
+          icon="theme"
+        />
       </header>
 
       <main id="main-content">

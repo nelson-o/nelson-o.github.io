@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { getDictionary, locales } from "../lib/i18n";
+import { articleLanguageCopy } from "../lib/i18n-article-language";
+import { locales } from "../lib/i18n";
 
 const languages = { en: "en", "zh-tw": "zh-TW", "zh-cn": "zh-CN", ja: "ja" };
 const article = "/systems/platform-surfaces/";
@@ -35,8 +36,7 @@ test.describe("Exported site content language", () => {
 for (const suggested of locales) {
   test.describe(`${suggested} browser preference`, () => {
     test.use({ locale: languages[suggested] });
-    const dictionary = getDictionary(suggested);
-    const label = dictionary.articleLanguageSuggestion;
+    const label = articleLanguageCopy[suggested];
 
     for (const current of locales.filter((locale) => locale !== suggested)) {
       test(`${current}: prompt overrides the article language and opens its translation`, async ({ page }) => {
