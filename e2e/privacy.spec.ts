@@ -7,7 +7,7 @@ for (const locale of ["en", "zh-tw", "zh-cn", "ja", "ko", "th", "vi", "de"]) {
     page.on("request", (request) => requests.push(request.url()));
     await page.goto(`/${locale}/privacy/`);
     await expect(page.locator("main h1")).toBeVisible();
-    await expect(page.locator("main section")).toHaveCount(8);
+    await expect(page.locator("main section")).toHaveCount(9);
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.locator(`a[aria-current="page"][href="/${locale}/privacy/"]`)).toBeVisible();

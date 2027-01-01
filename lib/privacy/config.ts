@@ -13,7 +13,7 @@ export const privacyConfig: PrivacyConfig = {
 };
 
 export const productionHostname = "nelson-o.github.io";
-export const consentVersion = "2026-09-28";
+export const consentVersion = "2027-01-01";
 export const consentMaxAge = 180 * 24 * 60 * 60 * 1000;
 
 export function consentConfigured(config: PrivacyConfig) {
