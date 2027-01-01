@@ -1,0 +1,72 @@
+---
+title: "Why is a sold-out lantern marked InStock?"
+date: 2026-12-30
+summary: "Web verification with agents, case 12. The selected lantern was sold out. Its offer said it was in stock. Even a test that counted every price, currency and stock value missed the mix-up."
+published: false
+translationKey: 261230-variant-offer
+tags: [agents, web-infra, code-review]
+---
+
+You follow a link to the large Dune Lantern. The page opens with Large selected. The price is CAD 67.50 and the shop is out of stock. You ask a verification agent to check the product data behind the page. It finds the right model number, the exact price and the words `OutOfStock`.
+
+I’d still like to see one more thing before approving the change. Show me the offer attached to that model number.
+
+Here’s what came back from one version of a fictional lighting shop. I’ve put the large one first, shortened the URLs and kept each product on one line.
+
+```text
+Selected   LN-L   Large   CAD 67.50   Out of stock
+
+JSON-LD    LN-L   Large   USD 38.00   InStock      ?size=small
+           LN-S   Small   CAD 67.50   OutOfStock   ?size=large
+```
+
+The two offers had traded places. You could count how many times every price appeared, check every currency and even find the exact URL you just opened. All those checks would come back clean.
+
+## Start with the link someone shared
+
+I gave the agent two addresses, `/lantern?size=small` and `/lantern?size=large`. Both pages say **Dune Lantern**. For this test the small edition is sold in the US for USD 38.00 and is in stock. The large edition is sold in Canada for CAD 67.50 and is sold out. I deliberately chose different currencies so a copied currency code would leave a trace. No conversion is involved.
+
+The prices and stock states live in a short catalog in the checking program. It’s written separately from the shop. If the page and its metadata both picked the wrong default, comparing the two to each other would give them an easy pass.
+
+I wanted the agent to open each link directly. Starting with Small and choosing Large on the page would let the selection handler fix a mistake before anyone inspected the original response.
+
+That choice of entry point follows [Google’s product variant guidance](https://developers.google.com/search/docs/appearance/structured-data/product-variants), updated September 8, 2026. It describes a distinct URL that preselects each variant and a unique identifier such as a SKU. For merchants targeting all types of shopping results, Google also recommends putting product data in the initial HTML. I turned that recommendation into a release condition for this particular shop. The offer has to be right on arrival and stay right after the page updates.
+
+## Keep the offer with its owner
+
+The shop puts both editions in a [ProductGroup](https://schema.org/ProductGroup). Each [Product](https://schema.org/Product) has a size, a SKU and one nested [Offer](https://schema.org/Offer). A group containing both editions can describe either entry point. There’s no need to move the selected lantern to the front.
+
+To make sure the test allowed for that, I made a second healthy page. It reversed the order of the products and wrote the prices as numbers instead of strings. A decimal comparison accepts both `38` and `"38.00"` for the small lantern. It still requires the currency to be USD.
+
+The useful part of the check fits in two lines. The expected record comes from the address we asked the browser to open.
+
+```python
+matches = [row for row in rows if row[0] == target[0]]
+assert matches == [target]
+```
+
+Here each row keeps the SKU and size together with the URL, amount, currency and availability of its own offer. Requiring a list of exactly one matching row also makes a second answer for the same SKU a reason to investigate.
+
+## Save the response before reading the page
+
+The agent kept the HTML from the browser’s actual navigation. No second request to reconstruct what might have arrived. A little script on the page fetched local data, filled in the visible offer and signaled completion. Then the agent read the selected link, the visible details and the JSON-LD still in the document.
+
+I planted five persistent faults. Each exchanged one thing between the two products, either the SKU, the amount, the currency, the availability or the entire offer. Then I tried a page that fixed swapped offers during startup and one that introduced the swap at the same point. Finally I removed the markup in one version and cut the JSON short in another.
+
+With the two healthy versions, that made eleven. Five rounds in varying order, with both links opened in fresh browser contexts, gave 110 visits. I ran the whole experiment twice. Both runs gave the same counts. This table shows one run, with 90 faulty visits and 20 healthy ones.
+
+| What the agent checks | Faulty visits accepted | Healthy visits rejected |
+| --- | ---: | ---: |
+| Visible selection and offer | 90 | 0 |
+| Both scripts parse and have the expected fields | 70 | 0 |
+| Every field has the right values and counts in both | 70 | 0 |
+| First product matches in both | 0 | 10 |
+| Exact selected offer in the original response | 10 | 0 |
+| Exact selected offer in the final document | 10 | 0 |
+| Exact match in both and on screen | 0 | 0 |
+
+The basic structure check caught ten missing blocks and ten broken ones. It let all 70 association errors through. Checking only the first product looked impressively strict until it rejected half the healthy visits.
+
+The two rows with ten misses are the ones I’d bring to a debugging session. A final document that looks right can hide an error in the template. An original response that looks right can hide a startup script applying the wrong offer. The first question for the team is **when did the price change hands?**
+
+The [local shop, two raw recordings and Python audit](https://github.com/nelson-o/nelson-o.github.io/tree/34e1bec6c50c031a9f36a8c6622527675c72ecc8/docs/research/261230-variant-offer) use Node 24.19.0, Playwright 1.59.1 and headless Chromium 147.0.7727.15 at 390 × 700. This is a scripted check of one small format. A real catalog that links offers by reference or lists several sellers needs rules for resolving them. I didn’t run a general JSON-LD validator, a checkout or a search crawler. [Google’s policies](https://developers.google.com/search/docs/appearance/structured-data/sd-policies) also make clear that correct markup doesn’t guarantee a rich result. The experiment measured no indexing, rankings, AI citations or model accuracy.
