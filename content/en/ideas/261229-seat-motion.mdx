@@ -1,0 +1,66 @@
+---
+title: "Did seat B7 stay put?"
+date: 2026-12-29
+summary: "Web verification with agents, case 10. The seat finder marked the right seat. Its top edge finished exactly where it started. Half a second after the click, it was 32 pixels higher."
+published: false
+translationKey: 261229-seat-motion
+tags: [agents, web-infra, code-review]
+---
+
+A theater adds a **Find my seat** button to the ticket page. You tap it and your seat bobs up above the others, turns gold and drops back into its row. If you’ve asked for less motion, the designer wants to keep the gold seat and the message telling you where to sit. Just lose the bounce.
+
+Here’s the report I could have brought back from one visit to this fictional theater. The browser requested reduced motion. B7 was the only seat outlined. The page said “Your seat is B7”. Its top edge was 211.109 CSS pixels from the top of the viewport before the click and 211.109 again at the end, rounded to three places.
+
+Then I pulled three lines from the same visit.
+
+```text
+After click     B7 top     CSS animation name     Document animations
+  395.2 ms     211.109            none                      0
+  528.6 ms     179.109            none                      0
+  911.7 ms     211.109            none                      0
+```
+
+B7 had gone up 32 pixels and come back. Even when it was sitting above the other seats, both animation checks looked perfectly quiet.
+
+## Give the agent a rule it can measure
+
+[Media Queries Level 5](https://www.w3.org/TR/mediaqueries-5/), in the February 2026 draft, describes a preference to minimize nonessential motion. It leaves us with a design decision. Would a change in background color be fine? How far could a seat move?
+
+For this page I allowed a color change and asked the agent to flag any sample where B7’s top edge moved more than half a CSS pixel from its starting position. The page fits on one screen and stays still. I wouldn’t use the same reference point if finding the seat also scrolled a seating chart.
+
+The test installed a listener before pressing the button. It took the first reading before the page handled the click, then read the position on each [animation frame callback](https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html) through the first one at or beyond 900 ms. I chose that window because the latest planted bounce starts on a 400 ms timer and runs for 300 ms. A real application needs its own reason for when to stop watching.
+
+The agent also checked that B7 alone had the outline, finished gold and matched the message. Otherwise disconnecting the button would be an excellent way to pass a test for stillness.
+
+## Move the seat three ways
+
+I made one version animate the seat with CSS and another animate the wrapper around it. The second gave the seat a free ride. Its own animation name stayed `none`. The [CSS Transforms specification](https://www.w3.org/TR/css-transforms-1/) explains why measuring the rectangle helps here. Transforms affect the coordinates returned by `getBoundingClientRect()`.
+
+The third version used a small script to write the transform each frame. The same script, started late, produced those three lines above. Checking the whole document with [getAnimations()](https://www.w3.org/TR/web-animations-1/) caught the moving wrapper. It saw no animation object for those individual style writes. Meanwhile a perfectly acceptable change from pale yellow to gold gave it an animation to complain about.
+
+One more version saved the preference when the ticket opened. That seemed harmless until I asked the agent to leave the page open, [switch the emulated preference](https://playwright.dev/docs/api/class-page), wait for the query to match and then press the button. A fresh load with reduction already on would have cleared the same code.
+
+## What I would send back for another look
+
+The first run had five rounds in varying order. Each round tried seven versions with reduction on at load and again with the switch made after load. One extra visit per round left the preference alone to show that the ordinary bounce still worked.
+
+I set a 50 ms limit on the gap between readings. The lift holds near the top for about 100 ms. Five of the 70 reduced-motion visits exceeded the gap limit, so I kept the traces and left those visits out of **every** score. All five ordinary controls showed the expected lift and return.
+
+That left 42 visits with a planted fault and 23 healthy ones. Each row uses the same visits and requires the correct seat.
+
+| Additional check | Faulty visits accepted | Healthy visits rejected |
+| --- | ---: | ---: |
+| Reduced motion requested | 42 | 0 |
+| Final position matches | 42 | 0 |
+| B7 never names a CSS animation | 28 | 9 |
+| Document animation list stays empty | 18 | 9 |
+| B7 stays put through 300 ms | 9 | 0 |
+| B7 stays put through the full window | 0 | 0 |
+
+The nines in the two columns tell different stories. Nine color changes would have sent someone back to fix a working feature. Nine delayed bounces would have shipped if the agent had stopped at 300 ms. The first measured movement in those visits came between 425 and 429.2 ms.
+
+In a second browser run, two visits exceeded the gap limit. Of the 68 I could score, 43 had a fault and 25 worked. The 300 ms check missed nine again. The full window separated all 43 from the 25. A separate Python audit compared the readings with the faults planted in advance, including the one that depended on when the preference changed.
+
+I’d keep the short report at the top of a review and add one line. **How far did the seat get from home, and how long did we watch?** If the agent couldn’t keep sampling, I want that in the report too.
+
+The [fixture, two traces and audit](https://github.com/nelson-o/nelson-o.github.io/tree/9ce15736bf7231ce357faf58e661e892c1503dcd/docs/research/261229-seat-motion) use Node 24.19.0, Playwright 1.59.1 and headless Chromium 147.0.7727.15 at 390 × 640 on Debian 13. These are scripted browser visits. The readings can miss motion between callbacks or after the window. They don’t tell us which frames a physical display showed, what feels comfortable to a particular person, how other engines behave or how often a model would find this on its own.
