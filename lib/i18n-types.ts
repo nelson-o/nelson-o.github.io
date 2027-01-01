@@ -18,7 +18,6 @@ export type Dictionary = {
     browseSeries: string;
     empty: string;
   };
-  localeLabel: string;
   languageSwitcherLabel: string;
   primaryNavigationLabel: string;
   skipToContentLabel: string;
@@ -37,12 +36,6 @@ export type Dictionary = {
   llmContextModelLabel: string;
   llmContextDateLabel: string;
   llmContextInteractionLabel: string;
-  articleLanguageSuggestion: {
-    label: string;
-    message: string;
-    action: string;
-    dismiss: string;
-  };
   themeToggleLabel: string;
   themeToggleToDark: string;
   themeToggleToLight: string;
