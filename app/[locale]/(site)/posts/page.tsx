@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { ArchivePage } from "@/components/layout/archive-page";
+import { ArchiveFilters } from "@/components/layout/archive-filters";
 import { getArchive, getArchiveMetadata } from "@/lib/archives";
 import { isLocale, locales } from "@/lib/i18n";
 
@@ -20,5 +21,6 @@ export default async function Page({ params }: Props) {
   if (!isLocale(locale) || (id && id.length > 1)) notFound();
   const archive = getArchive(locale, "posts", id?.[0]);
   if (!archive) notFound();
-  return <ArchivePage locale={locale} kind="posts" id={id?.[0]} archive={archive} />;
+  return <ArchivePage locale={locale} kind="posts" id={id?.[0]} archive={archive}
+    filters={<ArchiveFilters entries={archive.entries} locale={locale} />} />;
 }

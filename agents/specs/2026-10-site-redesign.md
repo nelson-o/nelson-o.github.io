@@ -49,7 +49,7 @@ New routes, all statically generated per locale:
 
 | Route | Content | Issue |
 | --- | --- | --- |
-| `/<locale>/posts/` | Every published post, newest first | #150 |
+| `/<locale>/posts/` | Every published post, newest first. Optional combined `section`, `topic`, `series` and `year` query filters use published IDs and leave search lazy (see issue 328). | #150 |
 | `/<locale>/topics/` | Every tag with its post count | #150 |
 | `/<locale>/topics/<tag>/` | Posts with that tag, newest first | #150 |
 | `/<locale>/series/` | Every series with its post count ("View all series") | #150 |

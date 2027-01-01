@@ -2,7 +2,6 @@ import React from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { SeriesPath } from "@/components/layout/series-path";
-import { ArchiveReturnFocus } from "@/components/ui/archive-return-focus";
 import { EntryRow } from "@/components/ui/entry-row";
 import { SiteSidebarLayout } from "@/components/layout/site-sidebar";
 import { archiveKinds, getArchive, type ArchiveKind } from "@/lib/archives";
@@ -10,7 +9,8 @@ import { getDictionary, type Locale } from "@/lib/i18n";
 import { getArchiveYearsCopy } from "@/lib/i18n-archive-years";
 import styles from "./archive-page.module.css";
 
-export function ArchivePage({ locale, kind, id, archive }: {
+export function ArchivePage({ locale, kind, id, archive, filters }: {
+  filters?: React.ReactNode;
   locale: Locale;
   kind: ArchiveKind;
   id?: string;
@@ -23,7 +23,6 @@ export function ArchivePage({ locale, kind, id, archive }: {
   return (
     <SiteSidebarLayout locale={locale}>
       <div data-archive-content="">
-        {showYearNavigation && <ArchiveReturnFocus />}
         <nav className={styles.navigation} aria-label={copy.navigation}>
           {archiveKinds.map((item) => (
             <Link key={item} href={`/${locale}/${item}`} aria-current={item === kind && !id ? "page" : undefined}>
@@ -32,6 +31,7 @@ export function ArchivePage({ locale, kind, id, archive }: {
           ))}
         </nav>
         <PageHeader eyebrow={copy[kind]} title={archive.title} description={archive.description} />
+        {showYearNavigation && filters}
         {showYearNavigation && (
           <nav className={styles.yearNavigation} aria-labelledby="archive-years-label" data-archive-years="">
             <p id="archive-years-label">{getArchiveYearsCopy(locale)}</p>
@@ -57,7 +57,7 @@ export function ArchivePage({ locale, kind, id, archive }: {
               <section key={year} aria-labelledby={`archive-year-${year}`}>
                 <h2 id={`archive-year-${year}`} className={styles.year} tabIndex={showYearNavigation ? -1 : undefined}>{year}</h2>
                 {archive.entries.filter((entry) => entry.date.startsWith(year)).map((entry) => (
-                  <EntryRow key={`${entry.section}/${entry.slug}`} entry={entry} locale={locale}
+                  <EntryRow key={`${entry.section}/${entry.slug}`} entry={entry} locale={locale} archive={showYearNavigation}
                     priority={entry === archive.entries[0]} isDraft={!entry.published} />
                 ))}
               </section>

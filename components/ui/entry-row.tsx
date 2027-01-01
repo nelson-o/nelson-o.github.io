@@ -8,13 +8,15 @@ import type { ContentEntry } from "@/lib/mdx/content";
 import { tags } from "@/lib/taxonomy";
 import styles from "./entry-row.module.css";
 
-type EntryRowProps = { entry: ContentEntry; locale: Locale; priority?: boolean; showTags?: boolean; isDraft?: boolean };
+type EntryRowProps = { entry: ContentEntry; locale: Locale; priority?: boolean; showTags?: boolean; archive?: boolean; isDraft?: boolean };
 
-export function EntryRow({ entry, locale, priority = false, showTags = true, isDraft = false }: EntryRowProps) {
+export function EntryRow({ entry, locale, priority = false, showTags = true, archive = false, isDraft = false }: EntryRowProps) {
   const cover = getEntryCover(entry);
   return (
     <Link href={getHrefWithLocale(locale, `/${entry.section}/${entry.slug}`)}
-      className={styles.row} aria-label={isDraft ? `${entry.title} (Draft)` : entry.title} data-entry-row="">
+      className={styles.row} aria-label={isDraft ? `${entry.title} (Draft)` : entry.title} data-entry-row=""
+      data-topics={archive ? entry.tags?.join(" ") : undefined}
+      data-series={archive ? entry.series : undefined}>
       <div className={styles.content}>
         <h3>{entry.title}</h3>
         {isDraft && <span className={styles.draftBadge}>Draft</span>}
