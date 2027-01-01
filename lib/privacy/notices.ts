@@ -8,5 +8,5 @@ import vi from "@/data/privacy/vi.json";
 import de from "@/data/privacy/de.json";
 import type { ProfileLocale } from "@/lib/profile-locales";
 
-type PrivacyNotice = { updated: string; contact: string; pending: string; sections: string[][] };
+type PrivacyNotice = typeof en;
 export const privacyNotices: Record<ProfileLocale, PrivacyNotice> = { en, "zh-tw": zhTw, "zh-cn": zhCn, ja, ko, th, vi, de };
