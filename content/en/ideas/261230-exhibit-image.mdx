@@ -1,0 +1,74 @@
+---
+title: "The small image is on screen. Why did we fetch the large one?"
+date: 2026-12-30
+summary: "Web verification with agents, case 11. Two exhibit pages showed exactly the same pixels and reported the same image URL. One asked the server for an extra 26,773 bytes. The second visit nearly hid the mistake."
+published: false
+translationKey: 261230-exhibit-image
+tags: [agents, web-infra, code-review]
+---
+
+Imagine reviewing a change to a gallery. The designer asks whether the poster still looks right on a narrow screen. The engineer who added a preload asks whether the browser downloads only the small file. You give both questions to a verification agent.
+
+Back comes a very convincing report. The poster fills a 320 by 180 pixel slot. Every pixel matches the reference. The browser says it’s showing `/small.png`. You open the detail page yourself, check the server log and see no request for the large poster.
+
+I could give you that report for either of two pages in a fictional exhibition called *Arcades*. On the first visit to one of them, the server sent both posters.
+
+## The line outside the picture
+
+I made an image of amber arches out of colored tiles. The small PNG is 2,434 bytes. To make the wide version, I gave every pixel a four-by-four block of the same color. The result is 1,280 pixels wide and takes 26,773 bytes. I wanted a picture that could survive being shrunk back down without giving the game away.
+
+Both pages use this rule.
+
+```html
+<picture>
+  <source media="(min-width: 1320px)" srcset="/wide.png">
+  <img src="/small.png" alt="Rows of amber arches">
+</picture>
+```
+
+At a viewport width of 390 CSS pixels the wide source doesn’t match. The only difference in the second page is a line in the document head.
+
+```html
+<link rel="preload" as="image" href="/wide.png">
+```
+
+That line has no width condition. On a fresh visit the server sent 29,207 bytes of PNG bodies instead of 2,434. At 1,360 pixels the same line worked out fine. Both pages needed the wide file and each received it once.
+
+The [HTML definition of currentSrc](https://html.spec.whatwg.org/multipage/embedded-content.html) explains why the agent’s answer sounded so convincing. It gives the URL of the image element’s current request. The preload had a perfectly good reason to be missing from that answer. It belonged to a different element.
+
+## Follow the request back to its source
+
+I tried asking for every resource the browser attributed to an `img`. That made things worse. On the narrow page, the small image came from the `img` and the extra file came from the `link`. Filtering out links threw away the evidence.
+
+It could also throw away the one file I wanted. In a separate control, the page offered two width candidates and told the browser how much room the image would occupy. I copied the same choices and slot sizes into the preload using [imagesrcset and imagesizes](https://web.dev/articles/preload-responsive-images). The link fetched the small file. The image reused it. A check that required a separate entry initiated by the image would send that page back for a fix.
+
+There’s another reason I kept both the picture and the [width candidate](https://html.spec.whatwg.org/multipage/images.html) versions. When I paired the two candidates with the unconditional wide preload, both files came down on every narrow first visit. Yet in the first run, `currentSrc` ended on the small file six times and the wide one twice. I can report that variation. I can’t tell from these records why Chromium made each choice.
+
+## Score one visit at a time
+
+The test gave each pair of visits a fresh browser context and a new local server. The agent opened the exhibit, waited for load and image decode, allowed another 250 ms and captured the image. It then followed **View detail** in the same tab. That opened a different document with the same image URLs. No cache clearing in between.
+
+Before running the comparison, I wrote down what each view should receive. For this gallery at a device pixel ratio of one, a fresh narrow visit gets exactly one small image and a wide visit gets exactly one large image. The agent kept every PNG entry and checked it against the browser responses and the server’s record of completed sends, preserving duplicate paths.
+
+Each run rotated eight cases over eight rounds. Of the 64 first visits, 40 were healthy. The other 24 split evenly between the two unconditional narrow preloads and a third mistake, telling the browser the slot was always 1,280 pixels wide. Here’s the first run.
+
+| What would clear the page for review? | Faulty visits accepted | Healthy visits rejected |
+| --- | ---: | ---: |
+| Right box dimensions | 24 | 0 |
+| Exact screenshot pixels | 24 | 0 |
+| Expected currentSrc | 14 | 0 |
+| Expected file among img initiators only, exactly once | 16 | 16 |
+| No wide file anywhere | 0 | 16 |
+| Exact image list for this viewport, checked against the server | 0 | 0 |
+
+A second browser run produced the same counts. The 14 misses for currentSrc have a useful breakdown. Eight came from the picture with the extra preload. Six came from the page where either width was eligible. The extra request was more predictable than the final choice.
+
+## Why opening the detail page fooled me
+
+On the second document I could still see both files listed for the narrow page with the extra preload. The encoded sizes still added up to 29,207 bytes. The server had sent zero new image bodies.
+
+The [December 11, 2026 Resource Timing draft](https://www.w3.org/TR/resource-timing/) gives those numbers different jobs. A locally cached response has a `transferSize` of zero. For the two fresh responses here, Chromium reported 2,734 and 27,073. Each includes the convention of adding 300 bytes to the encoded size. I wouldn’t use that constant to estimate the actual headers on the wire.
+
+My review request now has two lines. **Show me the poster. Then show me every image the first visit paid for.** I’d keep the repeat visit as a separate check on reuse. For this gallery I’d remove the unconditional hint and ask for separate timing evidence before adding one back.
+
+The [fixture, raw observations and independent audit](https://github.com/nelson-o/nelson-o.github.io/tree/46bdd824fcd959ea67f73cd7e5c7d71dc31fd81f/docs/research/261230-exhibit-image) use Node 24.19.0, Playwright 1.59.1 and headless Chromium 147.0.7727.15 on Debian 13. The screenshots compare decoded RGB values in the image rectangle. These scripted visits cover two desktop viewport sizes at 1×. They say nothing about a real phone’s network, other engines, requests outside the observation window, LCP gains or a model’s ability to discover the fault unaided.
