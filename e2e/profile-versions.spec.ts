@@ -1,8 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { locales } from "../lib/i18n-types";
 import { profile2026Copy } from "../lib/profile-2026-copy";
-import { hasProfileEdition, profileLocales, profileOnlyLocales } from "../lib/profile-locales";
+import { getProfile2026Labels } from "../lib/profile-2026-labels";
+import { hasProfileEdition, profileLocales, profileOnlyLocales, type ProfileLocale } from "../lib/profile-locales";
 import { settingsButton, THEME_STORAGE_KEY } from "./fixtures";
+
+// #124: the alias and the explicit 2026 page both advertise the active aliases.
+const languageTags = {
+  en: "en", "zh-tw": "zh-TW", "zh-cn": "zh-CN", ja: "ja", ko: "ko", th: "th", vi: "vi", de: "de",
+} satisfies Record<ProfileLocale, string>;
+
+async function expectProfileMetadata(page: Page, locale: ProfileLocale) {
+  const site = "https://nelson-o.github.io";
+  await expect(page).toHaveTitle("nelson.26");
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", getProfile2026Labels(locale).profilePage.description);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `${site}/${locale}/profile/`);
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", `${site}/og/profile-2026.${locale}.jpg`);
+
+  const alternates = page.locator('link[rel="alternate"][hreflang]');
+  await expect(alternates).toHaveCount(profileLocales.length + 1);
+  for (const target of profileLocales) {
+    await expect(page.locator(`link[rel="alternate"][hreflang="${languageTags[target]}"]`))
+      .toHaveAttribute("href", `${site}/${target}/profile/`);
+  }
+  await expect(page.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute("href", `${site}/en/profile/`);
+}
 
 for (const locale of profileLocales) {
   // #62 promoted 2026: the alias serves it in every profile language without redirecting.
@@ -10,6 +32,7 @@ for (const locale of profileLocales) {
     const response = await page.goto(`/${locale}/profile/`);
     expect(response?.status()).toBe(200);
     await expect(page).toHaveURL(new RegExp(`/${locale}/profile/$`));
+    await expectProfileMetadata(page, locale);
     const alias = await page.locator("main").innerText();
     await page.goto(`/${locale}/profile/2026/`);
     await expect(page.locator("main")).toHaveText(alias, { useInnerText: true });
@@ -35,7 +58,8 @@ for (const locale of profileLocales) {
     await expect(page.locator("h1")).toHaveCount(1);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /^index/);
     await expect(page.getByText(copy.preview, { exact: true })).toHaveCount(0);
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `https://nelson-o.github.io/${locale}/profile/`);
+    await expect(page).toHaveURL(new RegExp(`/${locale}/profile/2026/$`));
+    await expectProfileMetadata(page, locale);
     await expect.poll(() => page.locator("#about img:visible").first().evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
     const timeline = page.locator("#experience ol").first();
     await expect(timeline.locator(":scope > li")).toHaveCount(4);
