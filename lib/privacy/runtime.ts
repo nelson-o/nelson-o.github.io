@@ -1,6 +1,7 @@
 import { consentEvents, hasConsent, setConsentReady } from "./consent";
 import { consentConfigured, consentMaxAge, consentVersion, productionHostname, type PrivacyConfig } from "./config";
 import { createAnalytics } from "./analytics";
+import { countPage } from "./page-count";
 
 const receiptKey = "nelson-consent-version";
 type Receipt = { version: string; at: number; statistics: boolean; preferences: boolean };
@@ -23,12 +24,35 @@ export function startPrivacy(config: PrivacyConfig, paths: readonly string[], cu
   let wasAnalytics = false;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 
-  function sync() {
+  const entry = location.pathname;
+  let previous = "";
+  function count() {
+    if (!hasConsent("statistics") || previous === location.pathname) return;
+    try {
+      const receipt: unknown = JSON.parse(localStorage.getItem(receiptKey) ?? "null");
+      if (!validReceipt(receipt) || !receipt.statistics) return;
+      const internal = !!previous || location.pathname !== entry;
+      previous = location.pathname;
+      countPage(paths, internal);
+    } catch { /* Storage or network restrictions must not interrupt reading. */ }
+  }
+
+  function sync(event?: Event) {
     const cmp = window.Cookiebot;
     if (!cmp) return;
     try {
       const stored: unknown = JSON.parse(localStorage.getItem(receiptKey) ?? "null");
       const valid = validReceipt(stored);
+      if (event instanceof PageTransitionEvent && event.persisted) {
+        // The page may have been frozen while another tab withdrew consent.
+        if (wasAnalytics && (!valid || !stored.statistics)) {
+          setConsentReady(false);
+          analytics.setEnabled(false);
+          location.reload();
+          return;
+        }
+        previous = "";
+      }
       if ((!initialized && cmp.hasResponse && !valid) || (initialized && stored && !valid)) {
         initialized = true;
         localStorage.removeItem(receiptKey);
@@ -51,6 +75,7 @@ export function startPrivacy(config: PrivacyConfig, paths: readonly string[], cu
       setConsentReady(true);
       const enabled = hasConsent("statistics");
       analytics.setEnabled(enabled);
+      if (enabled) count();
       if (wasAnalytics && !enabled) location.reload();
       wasAnalytics = enabled;
     } catch {
@@ -85,7 +110,7 @@ export function startPrivacy(config: PrivacyConfig, paths: readonly string[], cu
   document.head.append(script);
 
   return {
-    pageView: analytics.pageView,
+    pageView() { analytics.pageView(); count(); },
     stop() {
       clearTimeout(expiryTimer);
       consentEvents.forEach((event) => window.removeEventListener(event, sync));

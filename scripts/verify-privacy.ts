@@ -19,7 +19,7 @@ function run(args: string[], env = process.env) {
 let status = 1;
 try {
   status = run(["run", "build"], fixtureEnv);
-  if (status === 0) status = run(["run", "test:e2e", "e2e/privacy-enabled.spec.ts", "--project=chromium", "--workers=2"], fixtureEnv);
+  if (status === 0) status = run(["run", "test:e2e", "e2e/privacy-enabled.spec.ts", "e2e/page-count.spec.ts", "--project=chromium", "--workers=2"], fixtureEnv);
 } finally {
   // Never leave a deployable out/ tree containing the fixture configuration.
   const restored = run(["run", "build"]);

@@ -5,6 +5,7 @@ import { CommentConsent } from "@/components/privacy/comment-consent";
 import { locales } from "@/lib/i18n";
 import { analyticsConfigured, consentConfigured, consentMaxAge, consentVersion, type PrivacyConfig } from "./config";
 import { outboundHost, publicLocation } from "./analytics";
+import { sourceGroup } from "./page-count";
 import { validReceipt } from "./runtime";
 import { privacyNotices } from "./notices";
 import { commentsUnavailableCopy, consentCulture, privacyCopy } from "./copy";
@@ -48,6 +49,15 @@ describe("privacy release gate", () => {
 });
 
 describe("minimized analytics", () => {
+  it.each([
+    ["", "direct"],
+    ["https://nelson-o.github.io/en/?private=1", "internal"],
+    ["https://www.google.com/search?q=private", "search"],
+    ["https://m.facebook.com/private", "social"],
+    ["https://google.com.example.org/private", "referral"],
+  ])("groups %s without retaining the referring URL", (url, category) => {
+    expect(sourceGroup(url)).toBe(category);
+  });
   it("only emits published paths and strips query strings and fragments", () => {
     const paths = privacyPublicPaths();
     expect(publicLocation("https://nelson-o.github.io/en/privacy/?email=private#secret", paths))
@@ -68,7 +78,7 @@ describe("minimized analytics", () => {
 describe("localized privacy notice", () => {
   it.each(profileLocales)("covers notice and controls for %s", (locale) => {
     const notice = privacyNotices[locale];
-    expect(notice.sections).toHaveLength(8);
+    expect(notice.sections).toHaveLength(9);
     expect(notice.sections.every(([title, text]) => title.length > 0 && text.length > 40)).toBe(true);
     expect(Object.values(privacyCopy[locale]).every(Boolean)).toBe(true);
   });
