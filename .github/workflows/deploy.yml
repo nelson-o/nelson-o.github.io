@@ -15,15 +15,30 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    outputs:
+      preview_mode: ${{ steps.preview-plan.outputs.mode }}
+      preview_digest: ${{ steps.preview-artifact.outputs.digest }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
+
+      - name: Test preview planning and artifact integrity
+        run: node --test scripts/ci/*.test.mjs
+
+      - name: Classify browser preview
+        id: preview-plan
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/preview-plan.mjs
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -65,16 +80,33 @@ jobs:
         with:
           path: ./out
 
+      - name: Stamp browser preview export
+        id: preview-artifact
+        if: steps.preview-plan.outputs.mode != 'docs-review-only'
+        run: bash scripts/ci/preview-artifact.sh stamp
+
       - name: Upload build artifact for E2E
+        if: steps.preview-plan.outputs.mode != 'docs-review-only'
         uses: actions/upload-artifact@v4
         with:
           name: next-out
-          path: ./out
+          path: |
+            ./out
+            ./preview-integrity
+          if-no-files-found: error
+          include-hidden-files: true
+          overwrite: true
           retention-days: 1
 
-  e2e-preview:
+  e2e-preview-shards:
+    name: Browser preview shard ${{ matrix.shard }}/4
     needs: verify
+    if: needs.verify.outputs.preview_mode != 'docs-review-only'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     container:
       image: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:eac9b0a5312cdab40ee8c2429df5bf19bffdccf8f3bf3c42268e173f97541645
 
@@ -108,21 +140,26 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: next-out
-          path: ./out
+          path: .
+
+      - name: Verify exact browser preview export
+        env:
+          EXPECTED_PREVIEW_DIGEST: ${{ needs.verify.outputs.preview_digest }}
+        run: bash scripts/ci/preview-artifact.sh verify
 
       - name: Ensure matching Playwright Chromium browser
         timeout-minutes: 10
         run: bash scripts/install-playwright-ci.sh
 
       - name: Compare hosted diagram rendering inputs (issue 266)
-        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
         run: node scripts/probe-diagram-fonts.mjs
 
       - name: Run E2E tests (preview)
-        run: bun run test:e2e:preview -- --project=chromium
+        run: bun run test:e2e:preview -- --project=chromium --shard=${{ matrix.shard }}/4
 
       - name: Capture ordinary and candidate PDFs for the five-chart matrix
-        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         env:
           PRINT_EVIDENCE: ${{ runner.temp }}/diagram-print
@@ -130,7 +167,7 @@ jobs:
         run: node scripts/probe-diagram-print.mjs
 
       - name: Save diagnostic PDFs and export inventories
-        if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -138,13 +175,54 @@ jobs:
           path: ${{ runner.temp }}/diagram-print
           retention-days: 2
 
+      - name: Record successful shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          EXPECTED_PREVIEW_DIGEST: ${{ needs.verify.outputs.preview_digest }}
+        run: printf '%s:%s:%s\n' "$GITHUB_SHA" "$SHARD" "$EXPECTED_PREVIEW_DIGEST" > preview-pass.txt
+
+      - name: Upload successful shard receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-pass-${{ matrix.shard }}
+          path: preview-pass.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-preview
+          name: playwright-report-preview-${{ matrix.shard }}
           path: e2e/playwright-report/
           retention-days: 14
+
+  # Preserve the required check name. Only a verified evidence-only plan may
+  # intentionally skip the matrix; missing outputs, failed or cancelled shards fail.
+  e2e-preview:
+    needs: [verify, e2e-preview-shards]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download successful shard receipts
+        if: needs.verify.result == 'success' && needs.verify.outputs.preview_mode == 'full' && needs.e2e-preview-shards.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: preview-pass-*
+          path: preview-passes
+
+      - name: Require complete browser preview
+        env:
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          PREVIEW_MODE: ${{ needs.verify.outputs.preview_mode }}
+          PREVIEW_DIGEST: ${{ needs.verify.outputs.preview_digest }}
+          SHARD_RESULT: ${{ needs.e2e-preview-shards.result }}
+        run: bash scripts/ci/preview-gate.sh
 
   diagram-print-comparison:
     if: github.event_name == 'pull_request' && github.head_ref == 'ci/266-five-chart-print' && github.event.pull_request.head.repo.full_name == github.repository
