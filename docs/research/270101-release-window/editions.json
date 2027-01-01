@@ -1,0 +1,17 @@
+{
+  "A": {
+    "/build.json": "{\"release\": \"A\"}\n",
+    "/": "<!doctype html>\n<html lang=\"en\"><meta charset=\"UTF-8\"><title>Rehearsals</title>\n<meta name=\"release\" content=\"A\">\n<h1>Evening rehearsals</h1>\n<button>Find choir room</button><output></output>\n<script>\ndocument.querySelector(\"button\").onclick = async event => {\n  if (!event.isTrusted) return;\n  const rooms = await import(\"/rooms.mjs\");\n  document.querySelector(\"output\").textContent = \"Studio \" + rooms.choir;\n};\n</script></html>\n",
+    "/rooms.mjs": "export const choir = 4;\nexport const strings = 1;\n"
+  },
+  "B": {
+    "/build.json": "{\"release\": \"B\"}\n",
+    "/": "<!doctype html>\n<html lang=\"en\"><meta charset=\"UTF-8\"><title>Rehearsals</title>\n<meta name=\"release\" content=\"B\">\n<h1>Evening rehearsals</h1>\n<button>Find choir room</button><output></output>\n<script>\ndocument.querySelector(\"button\").onclick = async event => {\n  if (!event.isTrusted) return;\n  const rooms = await import(\"/rooms.mjs\");\n  document.querySelector(\"output\").textContent = \"Studio \" + rooms.choir;\n};\n</script></html>\n",
+    "/rooms.mjs": "export const choir = 7;\nexport const strings = 1;\n"
+  },
+  "C": {
+    "/build.json": "{\"release\": \"C\"}\n",
+    "/": "<!doctype html>\n<html lang=\"en\"><meta charset=\"UTF-8\"><title>Rehearsals</title>\n<meta name=\"release\" content=\"C\">\n<h1>Evening rehearsals</h1>\n<button>Find choir room</button><output></output>\n<script>\ndocument.querySelector(\"button\").onclick = async event => {\n  if (!event.isTrusted) return;\n  const rooms = await import(\"/rooms.mjs\");\n  document.querySelector(\"output\").textContent = \"Studio \" + rooms.choir;\n};\n</script></html>\n",
+    "/rooms.mjs": "export const choir = 7;\nexport const strings = 2;\n"
+  }
+}

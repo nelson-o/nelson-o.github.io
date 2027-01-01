@@ -1,0 +1,17 @@
+{
+  "A": {
+    "/build.json": "f0bfbd4cad817b7fd05533de68bb3c5f36a88dc9e18d07cb530036b11c83d3ac",
+    "/": "5b91d6abfb82316d539d3ffef85d3211ef65fe66d52a2e901e1a3af3f6566107",
+    "/rooms.mjs": "517356509e92999193d6bab6c37f800851c58bab0bd16a272d87e3b54338794c"
+  },
+  "B": {
+    "/build.json": "e3fc85c7d0d5ea07c5f4e04a9d16003695299c3d81a1cca6686f605778bf64f7",
+    "/": "40b32c68c1fe117ac7d9d370e2da3fee69d29921ad8eb24d52f0e79c4b814684",
+    "/rooms.mjs": "e963cdb8684f353e225d695ea4110cf1d88716bc290e668ec6f7171eaa5c722c"
+  },
+  "C": {
+    "/build.json": "ff3682f98166cc8cb34df7da73528e76f9df0aee5a93452617d1da5578cde67a",
+    "/": "3d2fa0a902dfa6335eea826d67575c625fd76b0ee436e5fed2bbf0851a924dbb",
+    "/rooms.mjs": "477c34256771c195a26271f2c2e25c0de67c2f366749427def158dbcbad6a82f"
+  }
+}

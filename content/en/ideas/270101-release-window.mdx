@@ -1,0 +1,69 @@
+---
+title: "Both probes said B. Which release did the choir test?"
+date: 2027-01-01
+summary: "Web verification with agents, case 14. The room number was right, the build checks agreed and the browser still ran code from another release. A second probe even threw away five good tests."
+published: false
+translationKey: 270101-release-window
+tags: [agents, web-infra, delivery]
+---
+
+You’re about to sign off on a small change to a music school’s website. The choir has moved from Studio 4 to Studio 7. You ask a verification agent to wait for release B, open a fresh browser and click **Find choir room**. Just to be safe, you ask it to check the release again afterward.
+
+The agent comes back with three lines.
+
+```text
+Before   /build.json   B
+Click    Studio 7
+After    /build.json   B
+```
+
+I’d happily send a singer to Studio 7 on that evidence. I’d hesitate to put “tested release B” in the release notes. In one visit to this fictional school, the page came from B and the code that supplied the room number came from C. The three lines above are exactly what that visit produced.
+
+## Change something the choir can’t see
+
+The school has three editions of the same static site. A puts the choir in Studio 4. B moves it to Studio 7. C leaves the choir alone and moves the string players from Studio 1 to Studio 2. Both groups live in one small JavaScript file. The button imports it on demand.
+
+That last change gives us a useful control. A test of the choir’s room can be perfectly sensitive to the change from A to B and completely blind to the change from B to C. Looking harder at the screenshot won’t tell us where the answer came from.
+
+I gave the local server one set of files to serve at a time. The driver could change that set between requests. I wrote down the expected room and which visits should count toward testing B before scoring anything. To earn that credit, the browser had to receive B’s document, receive B’s room module and show Studio 7.
+
+That’s a narrow question about what a particular test exercised. Whether a school should keep publishing B once C is available is a separate decision.
+
+## Keep the two requests in the middle
+
+Here are three of the seven schedules. Read each row from left to right. The outside letters belong to the checks the agent made. The middle two belong to the browser.
+
+```text
+Before    HTML    Click module    After    Room
+B         B       B               B        7
+B         B       C               B        7
+B         B       B               C        7
+```
+
+In the second row, the server switched to C for the click and back to B before the last check. Even the page’s own release tag still said B. In the third row, C arrived only after the browser had displayed the answer. Rejecting everything that ends on C would erase a perfectly good observation of B.
+
+A [GET request, as defined in RFC 9110 in June 2022](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1), asks for a representation of a particular resource. Two reads of `/build.json` give me two answers about that resource. Nothing in this setup holds the other files still between reads.
+
+I used a [fresh Chromium context](https://playwright.dev/docs/api/class-browser#browser-new-context) for each visit, blocked service workers and served every response with `no-store`. I checked that the browser had requested only the page, [started waiting for the module response](https://playwright.dev/docs/api/class-page#page-wait-for-response) and clicked the button. I took the bytes from the [actual browser responses](https://playwright.dev/docs/api/class-response#response-body). Fetching those URLs again after the click could have handed me B twice and hidden the browser’s encounter with C.
+
+## What a second probe bought us
+
+Five rounds of seven visits gave me ten visits that exercised B, ten that used a complete A or C, and fifteen that mixed editions. I started another browser and ran the cases in reverse order within each round. Both launches gave the same counts. The table shows **one launch**. A false credit assigns a different or mixed visit to B. A miss discards a genuine B visit.
+
+| What the agent requires | False credits / 25 | Missed B visits / 10 |
+| --- | ---: | ---: |
+| B before opening | 25 | 0 |
+| B before and after | 25 | 5 |
+| Studio 7 on screen | 15 | 0 |
+| B in the page and Studio 7 | 5 | 0 |
+| Both response bodies match B and Studio 7 appears | 0 | 0 |
+
+All 25 off-target visits deliberately began and ended on B. That explains the first two numbers. The point of the exercise is to find a counterexample to a proposed check. These proportions say nothing about how often a real deployment changes in the middle of a visit.
+
+## Give the last probe a different job
+
+I’d keep that final check. I’d put it on a separate line in the handoff. “B’s page and module displayed Studio 7. The endpoint now reports C.” That gives the next engineer a reason to test C and a useful record of what already ran. If the page and module disagree, I’d save the two response identities and investigate the handoff before giving either release credit.
+
+In this experiment a fixed inventory of SHA-256 digests identifies each file, and the origin independently logs what it served. Every edition has distinct bytes at both paths. If two releases share a file, the same digest can belong to both. I’d report compatibility with the approved file set and leave the exact producer open unless there’s more evidence. Personalized HTML also calls for a narrower comparison.
+
+The [fixture, raw visits and audit](https://github.com/nelson-o/nelson-o.github.io/tree/82b0108f0a5bbc948339020c68966223b921ceb4/docs/research/270101-release-window) use Node 24.19.0 and [Playwright 1.59.1, released April 1, 2026](https://github.com/microsoft/playwright/releases/tag/v1.59.1), with headless Chromium 147.0.7727.15 at 390 × 700 CSS pixels. The agent ran a deterministic script against a loopback server. No real rollout, CDN, other browser or model accuracy was tested.
