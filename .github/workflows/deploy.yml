@@ -56,6 +56,10 @@ jobs:
       - name: Install
         run: bun ci
 
+      - name: Audit high and critical dependencies
+        timeout-minutes: 3
+        run: bun audit --audit-level=high
+
       - name: Test
         run: bun run test
 
